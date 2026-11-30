@@ -141,7 +141,9 @@ class TripCanvas2CScreenshotTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 val editor = "배경화면 만들기"
-                navigator.clickVisible(By.text("제주 주말 여행"), "제주 주말 여행", "여행 한눈에")
+                awaitText("내 여행")
+                click("제주 주말 여행")
+                awaitText("여행 한눈에")
                 navigator.clickVisible(By.desc(editor), editor, editor)
                 navigator.clickVisible(By.text("여행지 문장"), "여행지 문장", "일본어")
                 navigator.clickVisible(By.text("일본어"), "일본어")
