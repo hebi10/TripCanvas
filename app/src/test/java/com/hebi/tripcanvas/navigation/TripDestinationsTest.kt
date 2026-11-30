@@ -40,6 +40,14 @@ class TripDestinationsTest {
     }
 
     @Test
+    fun wallpaperUsesATravelRouteAndCanCarryTheSelectedDay() {
+        val destination = TripDestinations.wallpaper("existing-trip", "2027-05-15")
+        assertEquals("trip/existing-trip/wallpaper?date=2027-05-15", destination)
+        assertEquals("trip/existing-trip/wallpaper", TripDestinations.wallpaper("existing-trip"))
+        assertEquals(destination, TripDestinations.routeForBuild(destination, debugBuild = false))
+    }
+
+    @Test
     fun releaseBuildKeepsRealTripAndBackupRoutes() {
         val routes = listOf(TripDestinations.workspace("existing-trip"), TripDestinations.BackupRoute)
         for (route in routes) {

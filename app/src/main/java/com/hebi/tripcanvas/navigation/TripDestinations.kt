@@ -11,6 +11,7 @@ object TripDestinations {
     const val EditTripRoute = "trip/{tripId}/edit"
 
     const val DayRoute = "trip/{tripId}/day"
+    const val WallpaperRoute = "trip/{tripId}/wallpaper?date={date}"
     const val NewScheduleRoute = "trip/{tripId}/day/{date}/new"
     const val EditScheduleRoute = "trip/{tripId}/schedule/{itemId}/edit"
     const val PlacesRoute = "trip/{tripId}/places"
@@ -38,6 +39,8 @@ object TripDestinations {
     fun workspace(tripId: String): String = "trip/" + tripId
     fun editTrip(tripId: String): String = "trip/" + tripId + "/edit"
     fun day(tripId: String): String = "trip/" + tripId + "/day"
+    fun wallpaper(tripId: String, date: String? = null): String =
+        "trip/$tripId/wallpaper" + (date?.let { "?date=$it" } ?: "")
     fun newSchedule(tripId: String, date: String): String =
         "trip/" + tripId + "/day/" + date + "/new"
     fun editSchedule(tripId: String, itemId: String): String =
@@ -83,7 +86,7 @@ object TripDestinations {
 
     val all = listOf(
         Welcome, Home, Settings, WorkspacePreview, DesignSystemPreview,
-        CreateTrip, WorkspaceRoute, EditTripRoute, DayRoute,
+        CreateTrip, WorkspaceRoute, EditTripRoute, DayRoute, WallpaperRoute,
         NewScheduleRoute, EditScheduleRoute, PlacesRoute, PickPlaceRoute,
         NewPlaceRoute, EditPlaceRoute, ChecklistRoute,
         ExpensesRoute, NewExpenseRoute, EditExpenseRoute, BackupRoute,

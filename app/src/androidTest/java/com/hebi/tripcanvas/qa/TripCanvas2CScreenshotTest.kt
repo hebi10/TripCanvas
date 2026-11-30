@@ -1,10 +1,17 @@
 package com.hebi.tripcanvas.qa
 
+import android.content.ContentUris
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.provider.BaseColumns
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -24,6 +31,8 @@ import com.hebi.tripcanvas.data.local.TripBudgetEntity
 import com.hebi.tripcanvas.data.local.TripDatabase
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.theme.TripThemeMode
+import com.hebi.tripcanvas.wallpaper.assertWallpaperImageRejectsOverflow
+import com.hebi.tripcanvas.wallpaper.assertWallpaperImageSafeArea
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -105,6 +114,123 @@ class TripCanvas2CScreenshotTest {
     @After
     fun resetDisplay() {
         device.executeShellCommand("settings put system font_scale 1.0")
+    }
+
+    @Test
+    fun wallpaperRendererEnforcesImageBounds() {
+        assertWallpaperImageSafeArea()
+        assertWallpaperImageRejectsOverflow()
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
+    fun savesPhraseAndSelectedDayWallpapersFromRealAndroidUi() {
+        val secondDayTitle = "정원 산책"
+        runBlocking {
+            val itineraries = database.itineraryDao()
+            val firstDaySchedule = itineraries.getDay("qa-trip", "2026-11-20").single()
+            itineraries.insert(firstDaySchedule.copy(
+                id = "qa-wallpaper-schedule",
+                date = "2026-11-21",
+                title = secondDayTitle,
+                placeId = null
+            ))
+        }
+        val originalImages = publishedWallpaperUris()
+
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val editor = "배경화면 만들기"
+                navigator.clickVisible(By.text("제주 주말 여행"), "제주 주말 여행", "여행 한눈에")
+                navigator.clickVisible(By.desc(editor), editor, editor)
+                navigator.clickVisible(By.text("여행지 문장"), "여행지 문장", "일본어")
+                navigator.clickVisible(By.text("일본어"), "일본어")
+                val phrase = "すみません、駅はどこですか？"
+                navigator.clickVisible(By.textContains(phrase), phrase)
+                saveAndVerifyWallpaper("w01-phrase-wallpaper-preview")
+
+                device.pressBack()
+                awaitText("여행 한눈에")
+                // The workspace overview also contains the text "여행 일정".
+                // Wait for a date chip that only exists in the schedule screen.
+                navigator.clickVisible(By.desc("일정 열기"), "일정 열기", "11/21 토")
+                navigator.clickVisible(By.text("11/21 토"), "11/21 토", secondDayTitle)
+                navigator.clickVisible(By.desc("일정 더보기"), "일정 더보기", editor)
+                navigator.clickVisible(By.text(editor), editor, "여행지 문장")
+                awaitText("날짜 선택  2026-11-21")
+                awaitText(secondDayTitle, By.textContains(secondDayTitle))
+                assertTrue(
+                    "The wallpaper editor must show the date selected from the schedule.",
+                    !device.hasObject(By.textContains("공항 도착"))
+                )
+                navigator.clickVisible(By.textContains(secondDayTitle), secondDayTitle)
+                saveAndVerifyWallpaper("w02-itinerary-wallpaper-preview")
+            }
+        } finally {
+            (publishedWallpaperUris() - originalImages).forEach { uri ->
+                context.contentResolver.delete(uri, null, null)
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun saveAndVerifyWallpaper(screenshotName: String) {
+        val imageDescription = "배경화면 이미지 미리보기"
+        val preview = By.desc(imageDescription)
+        val previewNote = "잠금화면에 표시하고 싶은 내용인지 확인해 주세요."
+        awaitText(previewNote, By.textStartsWith(previewNote))
+        awaitText(imageDescription, preview)
+        capture(screenshotName)
+
+        val imageBounds = requireNotNull(device.findObject(preview)).visibleBounds
+        val viewport = requireNotNull(device.findObject(By.scrollable(true))).visibleBounds
+        val fullImageHeight = imageBounds.width() * 2400 / 1080
+        if (viewport.height() >= fullImageHeight) {
+            assertTrue(
+                "The QA screenshot should include the entire preview (image=$imageBounds, viewport=$viewport).",
+                imageBounds.height() + 3 >= fullImageHeight
+            )
+        }
+
+        val beforeSave = publishedWallpaperUris()
+        click("PNG 저장")
+        val saved = device.wait(Until.hasObject(By.text("갤러리에 저장했습니다")), 10000)
+        assertTrue("The wallpaper save confirmation must appear.", saved)
+        val newImages = publishedWallpaperUris() - beforeSave
+        assertEquals("One published Gallery image per save", 1, newImages.size)
+
+        val options = BitmapFactory.Options()
+        val bitmap = context.contentResolver.openInputStream(newImages.single())?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: throw AssertionError("The published wallpaper could not be decoded.")
+        try {
+            assertEquals("image/png", options.outMimeType)
+            assertEquals(1080, bitmap.width)
+            assertEquals(2400, bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun publishedWallpaperUris(): Set<Uri> {
+        val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val path = MediaStore.MediaColumns.RELATIVE_PATH
+        val owner = MediaStore.MediaColumns.OWNER_PACKAGE_NAME
+        val pending = MediaStore.MediaColumns.IS_PENDING
+        return requireNotNull(context.contentResolver.query(
+            images,
+            arrayOf(BaseColumns._ID),
+            "$path = ? AND $owner = ? AND $pending = 0",
+            arrayOf("Pictures/TripCanvas/", context.packageName),
+            null
+        )).use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) {
+                    add(ContentUris.withAppendedId(images, cursor.getLong(0)))
+                }
+            }
+        }
     }
 
     @Test

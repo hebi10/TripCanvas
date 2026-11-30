@@ -109,7 +109,8 @@ fun TripWorkspaceScreen(
     onBookings: () -> Unit = {},
     onLive: () -> Unit = {},
     onMemories: () -> Unit = {},
-    onReport: () -> Unit = {}
+    onReport: () -> Unit = {},
+    onWallpaper: (() -> Unit)? = null
 ) {
     var refresh by remember { mutableIntStateOf(0) }
     val flow = remember(repository, tripId, refresh) {
@@ -178,7 +179,7 @@ fun TripWorkspaceScreen(
                 schedules = emptyList(), budget = null, checklist = emptyList(), expenses = emptyList(),
                 onChecklist = onChecklist, onExpenses = onExpenses,
                 onSettlement = onSettlement, onParticipants = onParticipants, onBookings = onBookings,
-                onLive = onLive, onMemories = onMemories, onReport = onReport)
+                onLive = onLive, onMemories = onMemories, onReport = onReport, onWallpaper = onWallpaper)
             state == WorkspaceState.Loading -> TripLoadingState("여행 정보를 불러오는 중")
             state == WorkspaceState.Failed -> TripErrorState(
                 title = "여행 정보를 불러오지 못했습니다",
@@ -193,7 +194,7 @@ fun TripWorkspaceScreen(
                 schedules = schedules, budget = budget, checklist = checklist, expenses = expenses,
                 onChecklist = onChecklist, onExpenses = onExpenses,
                 onSettlement = onSettlement, onParticipants = onParticipants, onBookings = onBookings,
-                onLive = onLive, onMemories = onMemories, onReport = onReport)
+                onLive = onLive, onMemories = onMemories, onReport = onReport, onWallpaper = onWallpaper)
         }
     }
     if (loaded != null && showDelete && repository != null) {
@@ -225,7 +226,8 @@ private fun WorkspaceContent(
     onBookings: () -> Unit,
     onLive: () -> Unit,
     onMemories: () -> Unit,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    onWallpaper: (() -> Unit)?
 ) {
     val p = TripDesign.palette
     WorkspaceHeader(trip = trip, isPreview = isPreview)
@@ -253,7 +255,8 @@ private fun WorkspaceContent(
         onBookings = onBookings,
         onLive = onLive,
         onMemories = onMemories,
-        onReport = onReport
+        onReport = onReport,
+        onWallpaper = onWallpaper
     )
     Text(
         "일정·경비·준비물은 이 여행의 로컬 데이터로 관리됩니다.",
@@ -541,7 +544,8 @@ private fun WorkspaceToolGrid(
     onBookings: () -> Unit,
     onLive: () -> Unit,
     onMemories: () -> Unit,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    onWallpaper: (() -> Unit)?
 ) {
     val p = TripDesign.palette
     val tools = listOf(
@@ -580,9 +584,10 @@ private fun WorkspaceToolGrid(
         WorkspaceTool(
             "저장 장소", "저장한 장소 목록 관리",
             "저장 장소 관리", if (isPreview) null else onPlaces
-        ),
-
-    )
+        )
+    ) + listOfNotNull(onWallpaper?.takeUnless { isPreview }?.let { open ->
+        WorkspaceTool("배경화면", "일정이나 여행지 문장을 이미지로 저장", "배경화면 만들기", open)
+    })
 
     Column(
         modifier = Modifier.fillMaxWidth(),
