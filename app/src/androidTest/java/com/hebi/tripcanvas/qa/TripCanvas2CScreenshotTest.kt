@@ -180,19 +180,9 @@ class TripCanvas2CScreenshotTest {
         val imageDescription = "배경화면 이미지 미리보기"
         val preview = By.desc(imageDescription)
         val previewNote = "잠금화면에 표시하고 싶은 내용인지 확인해 주세요."
-        awaitText(previewNote, By.textStartsWith(previewNote))
         awaitText(imageDescription, preview)
-        capture(screenshotName)
-
-        val imageBounds = requireNotNull(device.findObject(preview)).visibleBounds
-        val viewport = requireNotNull(device.findObject(By.scrollable(true))).visibleBounds
-        val fullImageHeight = imageBounds.width() * 2400 / 1080
-        if (viewport.height() >= fullImageHeight) {
-            assertTrue(
-                "The QA screenshot should include the entire preview (image=$imageBounds, viewport=$viewport).",
-                imageBounds.height() + 3 >= fullImageHeight
-            )
-        }
+        awaitText(previewNote, By.textStartsWith(previewNote))
+        captureWallpaperPreview(preview, screenshotName)
 
         val beforeSave = publishedWallpaperUris()
         click("PNG 저장")
@@ -212,6 +202,40 @@ class TripCanvas2CScreenshotTest {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private fun captureWallpaperPreview(preview: BySelector, screenshotName: String) {
+        var lastGeometry = "preview bounds unavailable"
+        repeat(8) {
+            try {
+                val scroll = requireNotNull(device.findObject(By.scrollable(true)))
+                val viewport = scroll.visibleBounds
+                val image = device.findObject(preview)?.visibleBounds
+                if (image == null || image.width() == 0 || image.height() == 0) {
+                    scroll.scroll(Direction.UP, 0.35f)
+                    device.waitForIdle()
+                    return@repeat
+                }
+
+                val fullHeight = image.width() * 2400 / 1080
+                if (viewport.height() < fullHeight || image.height() + 3 >= fullHeight) {
+                    capture(screenshotName)
+                    return
+                }
+
+                // A footer can already be visible in accessibility while the preview
+                // is still clipped by the scroll viewport.
+                lastGeometry = "image=$image, viewport=$viewport"
+                val direction = if (image.top <= viewport.top + 3) Direction.UP else Direction.DOWN
+                val distance = (fullHeight - image.height() + 12).toFloat() / viewport.height()
+                scroll.scroll(direction, distance.coerceIn(0.12f, 0.60f))
+                device.waitForIdle()
+            } catch (_: StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
+        capture(screenshotName)
+        fail("The QA screenshot should include the entire preview ($lastGeometry).")
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
