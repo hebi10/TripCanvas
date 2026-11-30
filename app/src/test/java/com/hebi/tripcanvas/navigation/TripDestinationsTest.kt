@@ -24,4 +24,26 @@ class TripDestinationsTest {
     fun allRoutesAreUnique() {
         assertEquals(TripDestinations.all.size, TripDestinations.all.distinct().size)
     }
+
+    @Test
+    fun restoredPreviewRoutesReturnToSettingsInRelease() {
+        for (route in listOf(TripDestinations.WorkspacePreview, TripDestinations.DesignSystemPreview)) {
+            assertEquals(TripDestinations.Settings, TripDestinations.routeForBuild(route, debugBuild = false))
+        }
+    }
+
+    @Test
+    fun debugBuildKeepsBothPreviewRoutes() {
+        for (route in listOf(TripDestinations.WorkspacePreview, TripDestinations.DesignSystemPreview)) {
+            assertEquals(route, TripDestinations.routeForBuild(route, debugBuild = true))
+        }
+    }
+
+    @Test
+    fun releaseBuildKeepsRealTripAndBackupRoutes() {
+        val routes = listOf(TripDestinations.workspace("existing-trip"), TripDestinations.BackupRoute)
+        for (route in routes) {
+            assertEquals(route, TripDestinations.routeForBuild(route, debugBuild = false))
+        }
+    }
 }
