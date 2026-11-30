@@ -100,7 +100,8 @@ fun TripDayScreen(
     onAdd: (String) -> Unit,
     onEdit: (String) -> Unit,
     onPlaces: () -> Unit,
-    onMap: (String) -> Unit = {}
+    onMap: (String) -> Unit = {},
+    onWallpaper: ((String) -> Unit)? = null
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
@@ -142,6 +143,25 @@ fun TripDayScreen(
     TripPageFrame(
         title = "여행 일정",
         onBack = onBack,
+        trailingActions = {
+            if (onWallpaper != null && trip != null && selectedDate.isNotBlank()) {
+                var showMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(TripIcons.MoreVert, contentDescription = "일정 더보기")
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("배경화면 만들기") },
+                            onClick = {
+                                showMenu = false
+                                onWallpaper(selectedDate)
+                            }
+                        )
+                    }
+                }
+            }
+        },
         contentSpacing = TripSpacing.sm,
         bottomAction = {
             if (trip != null) TripPrimaryButton(

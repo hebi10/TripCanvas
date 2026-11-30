@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.DisposableEffect
 import com.hebi.tripcanvas.monetization.TripBillingManager
@@ -76,6 +77,8 @@ import com.hebi.tripcanvas.screens.WelcomeScreen
 import com.hebi.tripcanvas.screens.TripLiveScreen
 import com.hebi.tripcanvas.screens.TripMemoriesScreen
 import com.hebi.tripcanvas.screens.TripReportScreen
+import com.hebi.tripcanvas.screens.TripWallpaperScreen
+import com.hebi.tripcanvas.wallpaper.WallpaperExportViewModel
 import com.hebi.tripcanvas.showcase.DesignSystemScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -393,7 +396,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 },
                                 onLive = { if (tripId != null) navController.navigate(TripDestinations.live(tripId)) },
                                 onMemories = { if (tripId != null) navController.navigate(TripDestinations.memories(tripId)) },
-                                onReport = { if (tripId != null) navController.navigate(TripDestinations.report(tripId)) }
+                                onReport = { if (tripId != null) navController.navigate(TripDestinations.report(tripId)) },
+                                onWallpaper = { if (tripId != null) navController.navigate(TripDestinations.wallpaper(tripId)) }
                             )
                         }
                         composable(
@@ -632,6 +636,31 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onPlaces = { navController.navigate(TripDestinations.places(tripId)) },
                                 onMap = { date ->
                                     navController.navigate(TripDestinations.map(tripId, date))
+                                },
+                                onWallpaper = { date -> navController.navigate(TripDestinations.wallpaper(tripId, date)) }
+                            )
+                        }
+                        composable(
+                            route = TripDestinations.WallpaperRoute,
+                            arguments = listOf(
+                                navArgument("tripId") { type = NavType.StringType },
+                                navArgument("date") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                }
+                            )
+                        ) { entry ->
+                            val tripId = requireNotNull(entry.arguments?.getString("tripId"))
+                            TripWallpaperScreen(
+                                tripId = tripId,
+                                initialDate = entry.arguments?.getString("date"),
+                                tripRepository = tripRepository,
+                                itineraryRepository = itineraryRepository,
+                                exporter = ViewModelProvider(entry)[WallpaperExportViewModel::class.java],
+                                onBack = { navController.popBackStack() },
+                                onAddSchedule = { date ->
+                                    navController.navigate(TripDestinations.newSchedule(tripId, date))
                                 }
                             )
                         }
