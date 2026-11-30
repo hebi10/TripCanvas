@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -315,18 +316,28 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onSaved = { navController.popBackStack() }
                             )
                         }
-                        composable(TripDestinations.WorkspacePreview) {
-                            TripWorkspaceScreen(
-                                onBack = { navController.popBackStack() },
-                                isPreview = true
-                            )
-                        }
-                        composable(TripDestinations.DesignSystemPreview) {
-                            DesignSystemScreen(
-                                themeMode = mode,
-                                onThemeModeChange = updateTheme,
-                                onBack = { navController.popBackStack() }
-                            )
+                        TripDestinations.developerPreviewRoutes.forEach { route ->
+                            composable(route) {
+                                when (val destination = TripDestinations.routeForBuild(route, BuildConfig.DEBUG)) {
+                                    TripDestinations.WorkspacePreview -> TripWorkspaceScreen(
+                                        onBack = { navController.popBackStack() },
+                                        isPreview = true
+                                    )
+                                    TripDestinations.DesignSystemPreview -> DesignSystemScreen(
+                                        themeMode = mode,
+                                        onThemeModeChange = updateTheme,
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                    else -> LaunchedEffect(route) {
+                                        // Older releases may restore a preview on the navigation stack.
+                                        if (!navController.popBackStack(destination, inclusive = false)) {
+                                            navController.navigate(destination) {
+                                                popUpTo(route) { inclusive = true }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         composable(
                             route = TripDestinations.WorkspaceRoute,

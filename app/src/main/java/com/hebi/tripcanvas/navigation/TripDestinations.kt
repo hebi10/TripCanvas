@@ -76,6 +76,11 @@ object TripDestinations {
     fun startDestination(onboardingCompleted: Boolean): String =
         if (onboardingCompleted) Home else Welcome
 
+    internal val developerPreviewRoutes = listOf(WorkspacePreview, DesignSystemPreview)
+
+    internal fun routeForBuild(route: String, debugBuild: Boolean): String =
+        if (!debugBuild && route in developerPreviewRoutes) Settings else route
+
     val all = listOf(
         Welcome, Home, Settings, WorkspacePreview, DesignSystemPreview,
         CreateTrip, WorkspaceRoute, EditTripRoute, DayRoute,

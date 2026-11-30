@@ -198,22 +198,24 @@ fun SettingsScreen(
             },
             modifier = Modifier.fillMaxWidth()
         )
-        TripDivider()
-        TripSectionHeading(
-            title = "개발용 화면 검수",
-            supportingText = "개발용 화면 미리보기입니다. 실제 여행 데이터는 생성·변경하지 않습니다."
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-            TripSecondaryButton(
-                label = "여행 작업 공간 미리보기",
-                onClick = onOpenWorkspacePreview,
-                modifier = Modifier.fillMaxWidth()
+        if (BuildConfig.DEBUG) {
+            TripDivider()
+            TripSectionHeading(
+                title = "개발용 화면 검수",
+                supportingText = "개발용 화면 미리보기입니다. 실제 여행 데이터는 생성·변경하지 않습니다."
             )
-            TripSecondaryButton(
-                label = "디자인 시스템 미리보기",
-                onClick = onOpenDesignSystemPreview,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+                TripSecondaryButton(
+                    label = "여행 작업 공간 미리보기",
+                    onClick = onOpenWorkspacePreview,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TripSecondaryButton(
+                    label = "디자인 시스템 미리보기",
+                    onClick = onOpenDesignSystemPreview,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         Text(
             text = "TripCanvas · ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
