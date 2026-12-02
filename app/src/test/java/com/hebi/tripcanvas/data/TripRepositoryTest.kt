@@ -78,10 +78,31 @@ class TripRepositoryTest {
         assertTrue(runCatching { repository.create(input.copy(title = " ")) }.isFailure)
         assertTrue(repository.trips.first().isEmpty())
     }
+
+    @Test fun currencyEditCannotRelabelSavedValuesAndCanRestoreThePriorCurrency() = runBlocking {
+        val dao = FakeTripDao()
+        val repository = TripRepository(dao, clock)
+        val id = repository.create(input)
+        dao.savedCurrencies = listOf("KRW")
+
+        val blocked = runCatching {
+            repository.update(id, input.copy(currencyCode = "EUR"))
+        }.exceptionOrNull()
+        assertTrue(blocked is TripCurrencyConflictException)
+        assertEquals("KRW", dao.findById(id)?.currencyCode)
+
+        val saved = requireNotNull(dao.findById(id))
+        dao.update(saved.copy(currencyCode = "EUR"))
+        repository.update(id, input.copy(currencyCode = "EUR", title = "새 제목"))
+        assertEquals("새 제목", dao.findById(id)?.title)
+        repository.update(id, input.copy(currencyCode = "KRW"))
+        assertEquals("KRW", dao.findById(id)?.currencyCode)
+    }
 }
 
 private class FakeTripDao : TripDao {
     var affectedDates: List<String> = emptyList()
+    var savedCurrencies: List<String> = emptyList()
     private val trips = MutableStateFlow<List<TripEntity>>(emptyList())
 
     override fun observeAll(): Flow<List<TripEntity>> = trips
@@ -94,6 +115,8 @@ private class FakeTripDao : TripDao {
 
     override suspend fun outOfRangeDates(tripId: String, startDate: String, endDate: String): List<String> =
         affectedDates.filter { it < startDate || it > endDate }
+
+    override suspend fun savedBaseCurrencies(tripId: String): List<String> = savedCurrencies
 
     override suspend fun insert(trip: TripEntity) {
         require(trips.value.none { it.id == trip.id })

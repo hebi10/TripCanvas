@@ -8,11 +8,14 @@ import com.hebi.tripcanvas.data.BookingInput
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.BookingType
 import com.hebi.tripcanvas.data.ExpenseRepository
+import com.hebi.tripcanvas.data.TripCurrencyConflictException
 import com.hebi.tripcanvas.data.TripFinanceRepository
+import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.backup.TripBackupCodec
 import com.hebi.tripcanvas.domain.ExpenseInput
 import com.hebi.tripcanvas.domain.SplitMode
 import com.hebi.tripcanvas.domain.calculateSettlement
+import com.hebi.tripcanvas.domain.toInput
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -108,7 +111,7 @@ class TripFinanceBookingIntegrationTest {
             repository.attachDocument(
                 "trip", booking, "content://qa/document/file",
                 "ticket.pdf", "application/pdf"
-            )
+            ) { java.io.ByteArrayInputStream(byteArrayOf(1)) }
             assertEquals(1, repository.attachments(booking).first().size)
             val saved = db.backupDao().snapshot()
             assertEquals(1, saved.bookings.size)
@@ -156,6 +159,112 @@ class TripFinanceBookingIntegrationTest {
                 }
             )
             assertTrue(runCatching { TripBackupCodec.validate(mixed) }.isFailure)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun tripCurrencyCannotInvalidateSavedFinanceAndCanRepairLegacyMismatch() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        try {
+            val original = trip("trip")
+            db.tripDao().insert(original)
+            val trips = TripRepository(db.tripDao())
+            val expenses = ExpenseRepository(db.expenseDao(), db.tripDao(), db.placeDao())
+            val finance = TripFinanceRepository(db.financeDao(), db.expenseDao())
+            val id = expenses.save(
+                original.id, ExpenseInput(amount = "10", currencyCode = "USD", date = "2026-11-11", time = "09:30")
+            )
+            trips.update(original.id, original.toInput().copy(currencyCode = "EUR"))
+            val changed = requireNotNull(db.tripDao().findById(original.id))
+            assertEquals("EUR", changed.currencyCode)
+            assertTrue(runCatching {
+                expenses.setBudget(original.id, "10000", "KRW")
+            }.isFailure)
+            expenses.setBudget(original.id, "100.00", "EUR")
+            assertTrue(runCatching {
+                trips.update(original.id, changed.toInput().copy(currencyCode = "KRW"))
+            }.exceptionOrNull() is TripCurrencyConflictException)
+            finance.saveRate(original.id, id, "0.9", "2026-11-11")
+            expenses.clearBudget(original.id)
+            assertTrue(runCatching {
+                trips.update(original.id, changed.toInput().copy(currencyCode = "KRW"))
+            }.exceptionOrNull() is TripCurrencyConflictException)
+            assertTrue(runCatching {
+                finance.saveRate(original.id, id, "1300", "2026-11-11", expectedBaseCurrency = "KRW")
+            }.isFailure)
+            assertEquals("0.9", db.expenseDao().find(original.id, id)?.rateToBaseDecimal)
+            val renamed = changed.copy(title = "제목 수정")
+            trips.update(original.id, renamed.toInput())
+            assertEquals(renamed.title, db.tripDao().findById(original.id)?.title)
+
+            db.tripDao().update(renamed.copy(currencyCode = "KRW"))
+            assertTrue(runCatching { TripBackupCodec.validate(db.backupDao().snapshot()) }.isFailure)
+            trips.update(original.id, renamed.toInput())
+            TripBackupCodec.validate(db.backupDao().snapshot())
+            assertEquals("0.9", db.expenseDao().find(original.id, id)?.rateToBaseDecimal)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun untouchedLegacyEqualSplitKeepsSavedAmountsAndConfirmation() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        try {
+            val original = trip("trip")
+            db.tripDao().insert(original)
+            val expense = ExpenseEntity(
+                "odd", original.id, "101", "KRW", "2026-11-11T09:00:00",
+                "FOOD", "", null, 1L, 1L,
+                payerParticipantId = "p1", baseCurrencyCode = "KRW"
+            )
+            db.financeDao().addParticipant(TripParticipantEntity("p1", original.id, "민재", 1L, 1L))
+            db.financeDao().addParticipant(TripParticipantEntity("p2", original.id, "현지", 2L, 2L))
+            db.expenseDao().insert(expense)
+            val legacyShares = listOf(
+                ExpenseShareEntity("odd", "p1", 50L, "KRW", "EQUAL", ""),
+                ExpenseShareEntity("odd", "p2", 51L, "KRW", "EQUAL", "")
+            )
+            db.financeDao().insertShares(legacyShares)
+            val finance = TripFinanceRepository(db.financeDao(), db.expenseDao())
+            finance.confirm(original.id)
+            finance.saveAllocation(
+                original.id, expense.id, "p1", "", "", SplitMode.EQUAL, listOf("p1" to "", "p2" to "")
+            )
+            assertEquals(legacyShares, db.financeDao().observeExpenseShares(expense.id).first())
+            assertEquals(expense, db.expenseDao().find(original.id, expense.id))
+            val summary = calculateSettlement(
+                "KRW", db.financeDao().getParticipants(original.id), listOf(expense), legacyShares
+            )
+            assertEquals(summary.fingerprint, db.financeDao().observeConfirmation(original.id).first()?.fingerprint)
+        } finally { db.close() }
+    }
+
+    @Test
+    fun removingObsoleteFinancePreservesTheExpenseAndAllowsACurrencyRepair() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        try {
+            val oldTrip = trip("trip").copy(currencyCode = "XXX")
+            val expense = ExpenseEntity(
+                "qa-expense", oldTrip.id, "10.00", "USD", "2026-11-11T09:00:00",
+                "FOOD", "", null, 1L, 1L,
+                baseCurrencyCode = "XXX", rateToBaseDecimal = "1300",
+                rateDate = "2026-11-11", rateSource = "사용자 입력"
+            )
+            db.tripDao().insert(oldTrip)
+            db.expenseDao().insert(expense)
+            val legacySnapshot = db.backupDao().snapshot()
+            assertEquals(legacySnapshot, TripBackupCodec.decode(TripBackupCodec.encode(legacySnapshot)))
+            val trips = TripRepository(db.tripDao())
+            val finance = TripFinanceRepository(db.financeDao(), db.expenseDao())
+            val corrected = oldTrip.toInput().copy(currencyCode = "KRW")
+            assertTrue(runCatching { trips.update(oldTrip.id, corrected) }.exceptionOrNull() is TripCurrencyConflictException)
+            finance.clearObsoleteFinance(oldTrip.id, expense.id, "XXX")
+            trips.update(oldTrip.id, corrected)
+            val kept = requireNotNull(db.expenseDao().find(oldTrip.id, expense.id))
+            assertEquals("10.00", kept.amountDecimal)
+            assertEquals("USD", kept.currencyCode)
+            assertNull(kept.baseCurrencyCode)
+            assertNull(kept.rateToBaseDecimal)
+            TripBackupCodec.validate(db.backupDao().snapshot())
         } finally { db.close() }
     }
 

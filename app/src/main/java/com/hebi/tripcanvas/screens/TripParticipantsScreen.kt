@@ -36,6 +36,7 @@ import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.collaboration.TripSharingBoundary
 import com.hebi.tripcanvas.ui.TripPageFrame
+import com.hebi.tripcanvas.domain.participantLabels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -50,6 +51,7 @@ fun TripParticipantsScreen(
     val participants by remember(tripId, repository) {
         repository.participants(tripId)
     }.collectAsState(initial = emptyList())
+    val labels = remember(participants) { participantLabels(participants) }
     var editor by remember { mutableStateOf<TripParticipantEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
@@ -71,12 +73,13 @@ fun TripParticipantsScreen(
             )
         }
         participants.forEach { person ->
+            val label = labels.getValue(person.id)
             TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(TripSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
-                    Text(person.displayName, style = MaterialTheme.typography.titleMedium)
+                    Text(label, style = MaterialTheme.typography.titleMedium)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
@@ -84,7 +87,7 @@ fun TripParticipantsScreen(
                     ) {
                         TripSecondaryButton(
                             label = "이름 변경", enabled = !busy,
-                            modifier = Modifier.semantics { contentDescription = "이름 변경: ${person.displayName}" },
+                            modifier = Modifier.semantics { contentDescription = "이름 변경: $label" },
                             onClick = {
                                 editor = person; draft = person.displayName
                                 error = null; editorError = null; showEditor = true
@@ -92,7 +95,7 @@ fun TripParticipantsScreen(
                         )
                         TripSecondaryButton(
                             label = "참가자 삭제", enabled = !busy,
-                            modifier = Modifier.semantics { contentDescription = "참가자 삭제: ${person.displayName}" },
+                            modifier = Modifier.semantics { contentDescription = "참가자 삭제: $label" },
                             onClick = { target = person; error = null }
                         )
                     }
@@ -188,7 +191,7 @@ fun TripParticipantsScreen(
     target?.let { person ->
         TripConfirmDialog(
             title = "동행자 삭제",
-            message = person.displayName + "님을 삭제하시겠습니까? " +
+            message = (labels[person.id] ?: person.displayName) + "님을 삭제하시겠습니까? " +
                 "기존 지출의 결제자 또는 분담 대상이면 삭제할 수 없습니다.",
             confirmLabel = "삭제",
             destructive = true,

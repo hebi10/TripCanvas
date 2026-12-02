@@ -81,6 +81,7 @@ fun ExpenseListScreen(
     var deleteTarget by remember { mutableStateOf<ExpenseEntity?>(null) }
     var showBudgetEditor by remember { mutableStateOf(false) }
     var budgetInput by remember { mutableStateOf("") }
+    var budgetCurrency by remember { mutableStateOf("") }
     var budgetError by remember { mutableStateOf<String?>(null) }
 
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
@@ -169,7 +170,8 @@ fun ExpenseListScreen(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("지출 합계", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = p.textSecondary)
                                 TextButton(onClick = {
-                                    budgetInput = budget?.amountDecimal.orEmpty()
+                                    budgetCurrency = current.currencyCode
+                                    budgetInput = activeBudget?.amountDecimal.orEmpty()
                                     budgetError = null
                                     showBudgetEditor = true
                                 }, modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)) {
@@ -347,9 +349,10 @@ fun ExpenseListScreen(
 
     if (showBudgetEditor && trip != null) {
         val current = requireNotNull(trip)
+        val currencyChanged = current.currencyCode != budgetCurrency
         AlertDialog(
             onDismissRequest = { if (!working) showBudgetEditor = false },
-            title = { Text("총예산 · " + current.currencyCode) },
+            title = { Text("총예산 · " + budgetCurrency) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
                     TripTextField(
@@ -360,14 +363,15 @@ fun ExpenseListScreen(
                         isError = budgetError != null
                     )
                     Text(
-                        "예산이 다른 통화로 저장되어 있어도 기존 값을 자동 환산하지 않습니다.",
+                        if (currencyChanged) "기본 통화가 바뀌었습니다. 예산 편집을 다시 열어 주세요."
+                        else "예산이 다른 통화로 저장되어 있어도 기존 값을 자동 환산하지 않습니다.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = p.textSecondary
                     )
                     if (budget != null) {
                         TripSecondaryButton(
                             label = "예산 해제",
-                            enabled = !working,
+                            enabled = !working && !currencyChanged,
                             onClick = {
                                 submit {
                                     repository.clearBudget(tripId)
@@ -379,12 +383,12 @@ fun ExpenseListScreen(
                 }
             },
             confirmButton = {
-                TextButton(enabled = !working, onClick = {
-                    if (validateMoney(budgetInput, current.currencyCode) == null) {
+                TextButton(enabled = !working && !currencyChanged, onClick = {
+                    if (validateMoney(budgetInput, budgetCurrency) == null) {
                         budgetError = "0보다 큰 금액을 정확한 소수 자릿수로 입력해 주세요."
                     } else {
                         submit {
-                            repository.setBudget(tripId, budgetInput, current.currencyCode)
+                            repository.setBudget(tripId, budgetInput, budgetCurrency)
                             showBudgetEditor = false
                         }
                     }

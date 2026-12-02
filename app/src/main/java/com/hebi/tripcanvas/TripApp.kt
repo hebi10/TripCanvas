@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -89,6 +90,20 @@ private sealed interface SettingsLoadState {
     data object Loading : SettingsLoadState
     data object Failed : SettingsLoadState
     data class Ready(val preferences: TripUserPreferences) : SettingsLoadState
+}
+
+private const val SELECTED_PLACE_ID = "selectedPlaceId"
+private const val SAVED_SCHEDULE_DATE = "savedScheduleDate"
+
+private fun NavController.finishScheduleEdit(date: String) {
+    previousBackStackEntry?.let { previous ->
+        if (previous.destination.route == TripDestinations.DayRoute ||
+            previous.destination.route == TripDestinations.WallpaperRoute
+        ) {
+            previous.savedStateHandle[SAVED_SCHEDULE_DATE] = date
+        }
+    }
+    popBackStack()
 }
 
 @Composable
@@ -202,6 +217,10 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
             is SettingsLoadState.Ready -> {
                 key(state.preferences.onboardingCompleted) {
                     val navController = rememberNavController()
+                    fun externalPlaceSearchAction(tripId: String): (() -> Unit)? {
+                        if (!photonPlaceSearch.available) return null
+                        return { navController.navigate(TripDestinations.externalPlaceSearch(tripId)) }
+                    }
 
                     val updateTheme: (TripThemeMode) -> Unit = { selected ->
                         if (!themeSaving && selected != mode) {
@@ -411,7 +430,13 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 bookings = bookingRepository,
                                 onBack = { navController.popBackStack() },
                                 onExpenses = { navController.navigate(TripDestinations.newExpense(id)) },
-                                onMemories = { navController.navigate(TripDestinations.memories(id)) }
+                                onMemories = { navController.navigate(TripDestinations.memories(id)) },
+                                onSchedule = { scheduleId ->
+                                    navController.navigate(TripDestinations.editSchedule(id, scheduleId))
+                                },
+                                onScheduleMap = { date, placeId ->
+                                    navController.navigate(TripDestinations.map(id, date, placeId))
+                                }
                             )
                         }
                         composable(
@@ -621,6 +646,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             arguments = listOf(navArgument("tripId") { type = NavType.StringType })
                         ) { entry ->
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
+                            val savedDate by entry.savedStateHandle
+                                .getStateFlow(SAVED_SCHEDULE_DATE, "").collectAsState()
                             TripDayScreen(
                                 tripRepository = tripRepository,
                                 itineraryRepository = itineraryRepository,
@@ -637,7 +664,9 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onMap = { date ->
                                     navController.navigate(TripDestinations.map(tripId, date))
                                 },
-                                onWallpaper = { date -> navController.navigate(TripDestinations.wallpaper(tripId, date)) }
+                                onWallpaper = { date -> navController.navigate(TripDestinations.wallpaper(tripId, date)) },
+                                savedScheduleDate = savedDate.takeIf(String::isNotBlank),
+                                onSavedScheduleDateConsumed = { entry.savedStateHandle[SAVED_SCHEDULE_DATE] = "" }
                             )
                         }
                         composable(
@@ -652,6 +681,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             )
                         ) { entry ->
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
+                            val savedDate by entry.savedStateHandle
+                                .getStateFlow(SAVED_SCHEDULE_DATE, "").collectAsState()
                             TripWallpaperScreen(
                                 tripId = tripId,
                                 initialDate = entry.arguments?.getString("date"),
@@ -661,7 +692,9 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onBack = { navController.popBackStack() },
                                 onAddSchedule = { date ->
                                     navController.navigate(TripDestinations.newSchedule(tripId, date))
-                                }
+                                },
+                                savedScheduleDate = savedDate.takeIf(String::isNotBlank),
+                                onSavedScheduleDateConsumed = { entry.savedStateHandle[SAVED_SCHEDULE_DATE] = "" }
                             )
                         }
                         composable(
@@ -674,7 +707,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
                             val date = requireNotNull(entry.arguments?.getString("date"))
                             val selectedPlace by entry.savedStateHandle
-                                .getStateFlow("selectedPlaceId", "").collectAsState()
+                                .getStateFlow(SELECTED_PLACE_ID, "").collectAsState()
                             ScheduleFormScreen(
                                 tripRepository = tripRepository,
                                 itineraryRepository = itineraryRepository,
@@ -683,8 +716,9 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 itemId = null,
                                 initialDate = date,
                                 selectedPlaceId = selectedPlace,
+                                onSelectedPlaceConsumed = { entry.savedStateHandle[SELECTED_PLACE_ID] = "" },
                                 onBack = { navController.popBackStack() },
-                                onSaved = { navController.popBackStack() },
+                                onSaved = navController::finishScheduleEdit,
                                 onPickPlace = {
                                     navController.navigate(TripDestinations.pickPlace(tripId))
                                 }
@@ -700,7 +734,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
                             val itemId = requireNotNull(entry.arguments?.getString("itemId"))
                             val selectedPlace by entry.savedStateHandle
-                                .getStateFlow("selectedPlaceId", "").collectAsState()
+                                .getStateFlow(SELECTED_PLACE_ID, "").collectAsState()
                             ScheduleFormScreen(
                                 tripRepository = tripRepository,
                                 itineraryRepository = itineraryRepository,
@@ -709,8 +743,9 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 itemId = itemId,
                                 initialDate = "",
                                 selectedPlaceId = selectedPlace,
+                                onSelectedPlaceConsumed = { entry.savedStateHandle[SELECTED_PLACE_ID] = "" },
                                 onBack = { navController.popBackStack() },
-                                onSaved = { navController.popBackStack() },
+                                onSaved = navController::finishScheduleEdit,
                                 onPickPlace = {
                                     navController.navigate(TripDestinations.pickPlace(tripId))
                                 }
@@ -733,9 +768,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 },
                                 onBack = { navController.popBackStack() },
                                 onMap = { navController.navigate(TripDestinations.map(tripId)) },
-                                onExternalSearch = {
-                                    navController.navigate(TripDestinations.externalPlaceSearch(tripId))
-                                },
+                                onExternalSearch = externalPlaceSearchAction(tripId),
                                 onDetail = { id ->
                                     navController.navigate(TripDestinations.placeDetail(tripId, id))
                                 }
@@ -750,7 +783,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 .getStateFlow("newPlaceId", "").collectAsState()
                             val selectPlace: (String) -> Unit = { placeId ->
                                 navController.previousBackStackEntry?.savedStateHandle
-                                    ?.set("selectedPlaceId", placeId)
+                                    ?.set(SELECTED_PLACE_ID, placeId)
                                 navController.popBackStack()
                             }
                             PlaceListScreen(
@@ -766,9 +799,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onBack = { navController.popBackStack() },
                                 newlyCreatedPlaceId = newId,
                                 onMap = { navController.navigate(TripDestinations.map(tripId)) },
-                                onExternalSearch = {
-                                    navController.navigate(TripDestinations.externalPlaceSearch(tripId))
-                                },
+                                onExternalSearch = externalPlaceSearchAction(tripId),
                                 onDetail = { id ->
                                     navController.navigate(TripDestinations.placeDetail(tripId, id))
                                 }
@@ -791,9 +822,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 places = placeRepository,
                                 itinerary = itineraryRepository,
                                 onBack = { navController.popBackStack() },
-                                onSearch = {
-                                    navController.navigate(TripDestinations.externalPlaceSearch(tripId))
-                                },
+                                onSearch = externalPlaceSearchAction(tripId),
+                                onManagePlaces = { navController.navigate(TripDestinations.places(tripId)) },
                                 onPlace = { id ->
                                     navController.navigate(TripDestinations.placeDetail(tripId, id))
                                 },
@@ -812,6 +842,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 repository = placeRepository,
                                 searchService = photonPlaceSearch,
                                 onBack = { navController.popBackStack() },
+                                onCreatePlace = { navController.navigate(TripDestinations.newPlace(tripId)) },
                                 onSaved = { id ->
                                     navController.previousBackStackEntry?.savedStateHandle
                                         ?.set("newPlaceId", id)

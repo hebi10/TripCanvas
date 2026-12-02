@@ -25,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -94,7 +95,9 @@ internal fun TripWallpaperScreen(
     itineraryRepository: ItineraryRepository,
     exporter: WallpaperExportViewModel,
     onBack: () -> Unit,
-    onAddSchedule: (String) -> Unit
+    onAddSchedule: (String) -> Unit,
+    savedScheduleDate: String? = null,
+    onSavedScheduleDateConsumed: () -> Unit = {}
 ) {
     var refresh by remember { mutableIntStateOf(0) }
     val tripFlow = remember(tripRepository, tripId, refresh) {
@@ -105,7 +108,10 @@ internal fun TripWallpaperScreen(
     val result by tripFlow.collectAsState(initial = null)
     val trip = result?.getOrNull()
     if (trip != null) {
-        WallpaperEditor(trip, initialDate, itineraryRepository, exporter, onBack, onAddSchedule)
+        WallpaperEditor(
+            trip, initialDate, itineraryRepository, exporter, onBack, onAddSchedule,
+            savedScheduleDate, onSavedScheduleDateConsumed
+        )
     } else {
         TripPageFrame("배경화면 만들기", onBack) {
             when {
@@ -128,7 +134,9 @@ private fun WallpaperEditor(
     repository: ItineraryRepository,
     exporter: WallpaperExportViewModel,
     onBack: () -> Unit,
-    onAddSchedule: (String) -> Unit
+    onAddSchedule: (String) -> Unit,
+    savedScheduleDate: String?,
+    onSavedScheduleDateConsumed: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val start = LocalDate.parse(trip.startDate)
@@ -140,6 +148,16 @@ private fun WallpaperEditor(
     val date = runCatching { LocalDate.parse(dateInput) }.getOrNull()?.takeIf { it in start..end }
         ?: defaultDate
     var dateError by rememberSaveable(trip.id) { mutableStateOf(false) }
+    LaunchedEffect(savedScheduleDate) {
+        if (savedScheduleDate != null) {
+            val savedDate = runCatching { LocalDate.parse(savedScheduleDate) }.getOrNull()
+            if (savedDate != null && savedDate in start..end) {
+                dateInput = savedScheduleDate
+                dateError = false
+            }
+            onSavedScheduleDateConsumed()
+        }
+    }
     var phrasesMode by rememberSaveable(trip.id) { mutableStateOf(false) }
     var dark by rememberSaveable(trip.id) { mutableStateOf(true) }
     var showTitle by rememberSaveable(trip.id) { mutableStateOf(false) }
@@ -208,7 +226,7 @@ private fun WallpaperEditor(
     }
     val preview = result?.takeIf { previewable && it.spec == spec }
     var pendingDocument by rememberSaveable(trip.id) { mutableStateOf<Bundle?>(null) }
-    val saving = exporter.status == WallpaperExportStatus.Saving
+    val saving = exporter.state.status == WallpaperExportStatus.Saving
     val useGallery = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -221,7 +239,7 @@ private fun WallpaperEditor(
         title = "배경화면 만들기",
         onBack = onBack,
         bottomAction = {
-            val outcome = when (exporter.status) {
+            val outcome = when (exporter.state.takeIf { it.spec == spec }?.status) {
                 WallpaperExportStatus.Saved -> true
                 WallpaperExportStatus.Failed -> false
                 else -> null
@@ -254,7 +272,7 @@ private fun WallpaperEditor(
                                 createDocument.launch(WallpaperImageStore.fileName())
                             } catch (_: RuntimeException) {
                                 pendingDocument = null
-                                exporter.pickerFailed()
+                                exporter.pickerFailed(spec)
                             }
                         }
                     }

@@ -38,6 +38,7 @@ import com.hebi.tripcanvas.data.backup.BackupPasswordRequired
 import com.hebi.tripcanvas.data.backup.EncryptedTripBackup
 import com.hebi.tripcanvas.data.backup.PortableAttachmentBackupService
 import com.hebi.tripcanvas.data.backup.PortableAttachmentPreview
+import com.hebi.tripcanvas.data.backup.PortableAttachmentSourceException
 import com.hebi.tripcanvas.data.backup.RestoreCheckpoint
 import com.hebi.tripcanvas.data.backup.RestoreSafetyBackupFailed
 import com.hebi.tripcanvas.data.backup.TripBackupCodec
@@ -270,6 +271,8 @@ fun BackupScreen(
                     status = "첨부 포함 백업 완료: 여행 " + result.trips + "개, 원본 " + result.files + "개"
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (failed: PortableAttachmentSourceException) {
+                    error = failed.message
                 } catch (_: Exception) {
                     error = "첨부 백업에 실패했습니다. 파일 형식·용량·원본 접근 권한 및 새 저장 위치를 확인하세요. 불완전한 백업 파일은 사용하지 마세요."
                 } finally {

@@ -111,7 +111,7 @@ fun TripSettlementScreen(
                 title = "정산 제안 " + report.transfers.size + "건",
                 supportingText = "분담이 확정된 지출 기준"
             )
-            val peopleById = people.associateBy { it.id }
+            val balancesById = report.balances.associateBy { it.participantId }
             if (report.transfers.isEmpty()) {
                 Text(
                     text = if (report.unconverted > 0 || report.unallocated > 0) {
@@ -126,8 +126,8 @@ fun TripSettlementScreen(
                 TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(TripSpacing.sm), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
                         report.transfers.forEach { transfer ->
-                            val names = peopleById[transfer.fromParticipantId]?.displayName.orEmpty() +
-                                " → " + peopleById[transfer.toParticipantId]?.displayName.orEmpty()
+                            val names = balancesById[transfer.fromParticipantId]?.displayName.orEmpty() +
+                                " → " + balancesById[transfer.toParticipantId]?.displayName.orEmpty()
                             val amount = displayMinor(transfer.amountMinor, report.baseCurrencyCode)
                             if (LocalDensity.current.fontScale >= 1.4f) {
                                 Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {

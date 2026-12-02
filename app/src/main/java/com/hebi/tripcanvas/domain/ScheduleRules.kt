@@ -5,6 +5,7 @@ import com.hebi.tripcanvas.data.local.TripEntity
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 
 data class ScheduleInput(
     val title: String = "",
@@ -36,6 +37,7 @@ data class ScheduleValidation(
 )
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
+    .withResolverStyle(ResolverStyle.STRICT)
 
 fun validateSchedule(input: ScheduleInput, trip: TripEntity): ScheduleValidation {
     val title = input.title.trim()
@@ -65,8 +67,8 @@ fun validateSchedule(input: ScheduleInput, trip: TripEntity): ScheduleValidation
         runCatching { LocalTime.parse(it, clockFormat) }.getOrNull()
     }
     if (!bothEmpty) {
-        if (parsedStart == null) errors[ScheduleField.StartTime] = "시작 시각을 HH:mm 형식으로 입력해 주세요."
-        if (parsedEnd == null) errors[ScheduleField.EndTime] = "종료 시각을 HH:mm 형식으로 입력해 주세요."
+        if (parsedStart == null) errors[ScheduleField.StartTime] = "시작 시각을 00:00~23:59로 입력해 주세요."
+        if (parsedEnd == null) errors[ScheduleField.EndTime] = "종료 시각을 00:00~23:59로 입력해 주세요."
         if (parsedStart != null && parsedEnd != null && parsedEnd.isBefore(parsedStart)) {
             errors[ScheduleField.EndTime] = "종료 시각은 시작 시각보다 빠를 수 없습니다."
         }

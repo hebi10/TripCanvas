@@ -188,6 +188,7 @@ private class FakeTravelDao(private val scheduleDao: FakeScheduleDao) : TripDao 
         trips.map { all -> all.firstOrNull { it.id == tripId } }
     override suspend fun findById(tripId: String): TripEntity? =
         trips.value.firstOrNull { it.id == tripId }
+    override suspend fun savedBaseCurrencies(tripId: String) = emptyList<String>()
     override suspend fun outOfRangeDates(
         tripId: String, startDate: String, endDate: String
     ): List<String> = scheduleDao.snapshot().filter {

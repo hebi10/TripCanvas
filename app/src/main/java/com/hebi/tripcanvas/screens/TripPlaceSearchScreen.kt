@@ -38,8 +38,20 @@ fun TripPlaceSearchScreen(
     repository: PlaceRepository,
     searchService: PhotonPlaceSearch,
     onBack: () -> Unit,
+    onCreatePlace: () -> Unit,
     onSaved: (String) -> Unit
 ) {
+    if (!searchService.available) {
+        TripPageFrame(title = "외부 장소 검색", onBack = onBack) {
+            TripEmptyState(
+                title = "외부 검색을 사용할 수 없습니다",
+                description = "장소 이름이나 주소를 입력해 여행에 직접 저장할 수 있어요.",
+                actionLabel = "새 장소 만들기",
+                onAction = onCreatePlace
+            )
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     val palette = TripDesign.palette
     var query by rememberSaveable { mutableStateOf("") }
@@ -52,11 +64,7 @@ fun TripPlaceSearchScreen(
     TripPageFrame(title = "외부 장소 검색", onBack = onBack) {
         TripSectionHeading(
             title = "장소명·주소 검색",
-            supportingText = if (searchService.available) {
-                "검색 버튼을 누를 때만 개발용 Photon 서버에 검색어를 전송합니다."
-            } else {
-                "운영 장소 검색 공급자가 아직 연결되지 않았습니다."
-            }
+            supportingText = "검색 버튼을 누를 때만 개발용 Photon 서버에 검색어를 전송합니다."
         )
         TripTextField(
             value = query,
@@ -72,9 +80,9 @@ fun TripPlaceSearchScreen(
         TripPrimaryButton(
             label = if (searching) "검색 중" else "장소 검색",
             modifier = Modifier.fillMaxWidth(),
-            enabled = searchService.available && !searching && savingId == null && query.trim().length in 2..80,
+            enabled = !searching && savingId == null && query.trim().length in 2..80,
             onClick = {
-                if (searchService.available && !searching) {
+                if (!searching) {
                     val submitted = query.trim()
                     searching = true
                     searched = false

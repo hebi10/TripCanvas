@@ -10,6 +10,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hebi.tripcanvas.data.BookingRepository
+import com.hebi.tripcanvas.data.TripCurrencyConflictException
+import com.hebi.tripcanvas.data.TripRepository
+import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
 import com.hebi.tripcanvas.data.local.BookingEntity
 import com.hebi.tripcanvas.data.local.ChecklistItemEntity
 import com.hebi.tripcanvas.data.local.ExpenseEntity
@@ -24,10 +27,12 @@ import com.hebi.tripcanvas.data.local.TripParticipantEntity
 import com.hebi.tripcanvas.data.local.TripSettlementEntity
 import com.hebi.tripcanvas.data.local.TravelMomentEntity
 import com.hebi.tripcanvas.domain.calculateSettlement
+import com.hebi.tripcanvas.domain.toInput
 import java.io.File
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.UUID
@@ -49,6 +54,25 @@ class TripCanvasA06BackupIoTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
+    fun currencyChangeKeepsSavedFinanceAndBackupConsistent() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        try {
+            val source = completeSnapshot()
+            db.backupDao().replaceAll(source)
+            val trip = source.trips.single()
+            val failure = runCatching {
+                TripRepository(db.tripDao()).update(trip.id, trip.toInput().copy(currencyCode = "EUR"))
+            }.exceptionOrNull()
+            assertTrue(failure is TripCurrencyConflictException)
+            val stored = db.backupDao().snapshot()
+            assertEquals(source, stored)
+            TripBackupCodec.validate(stored)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun contentUriExportPreviewRestoreKeepsFinancialRowsAndExcludesAttachmentUris() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
         val uri = createTestDocument()
@@ -61,7 +85,7 @@ class TripCanvasA06BackupIoTest {
                 "a06-trip", "a06-booking",
                 "content://qa-a06.invalid/documents/private.pdf",
                 "test-document.pdf", "application/pdf"
-            )
+            ) { ByteArrayInputStream(byteArrayOf(1)) }
             assertEquals(1, booking.attachments("a06-booking").first().size)
 
             val service = TripBackupService(context, db, TestCheckpointStore())
@@ -171,7 +195,7 @@ class TripCanvasA06BackupIoTest {
             val booking = BookingRepository(db.bookingDao(), db.tripDao())
             booking.attachDocument("a06-trip", "a06-booking",
                 "content://qa-a06.invalid/documents/private.pdf",
-                "test-document.pdf", "application/pdf")
+                "test-document.pdf", "application/pdf") { ByteArrayInputStream(byteArrayOf(1)) }
             val attachments = db.backupDao().allBookingAttachments()
             val replacement = previous.copy(trips = previous.trips.map { it.copy(title = "QA 새 여행명") })
             val service = TripBackupService(context, db, store)
@@ -229,7 +253,7 @@ class TripCanvasA06BackupIoTest {
             val booking = BookingRepository(db.bookingDao(), db.tripDao())
             booking.attachDocument("a06-trip", "a06-booking",
                 "content://qa-a06.invalid/documents/private.pdf",
-                "test-document.pdf", "application/pdf")
+                "test-document.pdf", "application/pdf") { ByteArrayInputStream(byteArrayOf(1)) }
             val attachments = db.backupDao().allBookingAttachments()
             val replacement = previous.copy(trips = previous.trips.map { it.copy(title = "QA 새 여행명") })
             val store = TestCheckpointStore()
@@ -295,7 +319,9 @@ class TripCanvasA06BackupIoTest {
             ))
             db.backupDao().replaceAll(source)
             val booking = BookingRepository(db.bookingDao(), db.tripDao())
-            booking.attachDocument("a06-trip", "a06-booking", pdf.toString(), "QA-original.pdf", "application/pdf")
+            booking.attachDocument("a06-trip", "a06-booking", pdf.toString(), "QA-original.pdf", "application/pdf") {
+                context.contentResolver.openInputStream(pdf)
+            }
             val links = db.backupDao().allBookingAttachments()
             val service = PortableAttachmentBackupService(context, db)
             val exported = service.export(output, password)
@@ -423,17 +449,58 @@ class TripCanvasA06BackupIoTest {
         try {
             val source = completeSnapshot()
             db.backupDao().replaceAll(source)
-            val booking = BookingRepository(db.bookingDao(), db.tripDao())
-            booking.attachDocument("a06-trip", "a06-booking",
-                "content://qa-a06.invalid/documents/missing.pdf", "missing.pdf", "application/pdf")
+            db.bookingDao().addAttachment(BookingAttachmentEntity(
+                "legacy-missing", "a06-booking", "content://qa-a06.invalid/documents/missing.pdf",
+                "missing.pdf", "application/pdf", 1000L
+            ))
             val links = db.backupDao().allBookingAttachments()
-            assertTrue(runCatching { PortableAttachmentBackupService(context, db).export(output, password) }.isFailure)
+            val failure = runCatching {
+                PortableAttachmentBackupService(context, db).export(output, password)
+            }.exceptionOrNull()
+            assertTrue(failure is PortableAttachmentSourceException && failure.message.orEmpty().contains("missing.pdf"))
             assertEquals(-1, context.contentResolver.openInputStream(output)!!.use { it.read() })
             assertEquals(source, db.backupDao().snapshot())
             assertEquals(links, db.backupDao().allBookingAttachments())
         } finally {
             password.fill('\u0000')
             context.contentResolver.delete(output, null, null)
+            db.close()
+        }
+    }
+
+    @Test
+    fun bookingRejectsUnsupportedOrOversizedAttachmentBeforePersistingIt() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        try {
+            db.backupDao().replaceAll(completeSnapshot())
+            val booking = BookingRepository(db.bookingDao(), db.tripDao())
+            val syntheticUri = "content://qa-a06.invalid/documents/source"
+            val unsupported = runCatching {
+                booking.attachDocument("a06-trip", "a06-booking", syntheticUri, "source.bmp", "image/bmp") {
+                    error("Unsupported attachments should be rejected before opening their stream")
+                }
+            }.exceptionOrNull()
+            assertTrue(unsupported is IllegalArgumentException)
+            val oversized = runCatching {
+                booking.attachDocument("a06-trip", "a06-booking", syntheticUri, "large.pdf", "application/pdf") {
+                    object : InputStream() {
+                        private var remaining = PortableMediaArchive.MAX_FILE_BYTES + 1
+
+                        override fun read(): Int = if (remaining-- > 0) 0 else -1
+
+                        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                            if (remaining == 0) return -1
+                            val count = minOf(remaining, length)
+                            buffer.fill(0, offset, offset + count)
+                            remaining -= count
+                            return count
+                        }
+                    }
+                }
+            }.exceptionOrNull()
+            assertTrue(oversized is IllegalArgumentException)
+            assertTrue(db.backupDao().allBookingAttachments().isEmpty())
+        } finally {
             db.close()
         }
     }
@@ -502,6 +569,14 @@ class TripCanvasA06BackupIoTest {
             val service = TravelMediaExportService(context)
             assertTrue(runCatching { service.export("qa-photo-trip", photo, before) }.isFailure)
             assertArrayEquals(original, requireNotNull(resolver.openInputStream(photo)).use { it.readBytes() })
+            val missingOlderPhoto = withPhoto.copy(
+                id = "qa-missing", photoUri = "content://qa-a06.invalid/documents/missing.png", caption = "Missing photo"
+            )
+            val failure = runCatching {
+                service.export("qa-photo-trip", destination, before + missingOlderPhoto)
+            }.exceptionOrNull()
+            assertTrue(failure is PhotoArchiveSourceException && failure.message.orEmpty().contains("Missing photo"))
+            assertEquals(-1, requireNotNull(resolver.openInputStream(destination)).use { it.read() })
             assertEquals(1, service.export("qa-photo-trip", destination, before))
             val entries = linkedMapOf<String, ByteArray>()
             ZipInputStream(requireNotNull(resolver.openInputStream(destination))).use { zip ->
@@ -511,6 +586,9 @@ class TripCanvasA06BackupIoTest {
                     zip.closeEntry()
                 }
             }
+            val beforeRetry = requireNotNull(resolver.openInputStream(destination)).use { it.readBytes() }
+            assertTrue(runCatching { service.export("qa-photo-trip", destination, before) }.isFailure)
+            assertArrayEquals(beforeRetry, requireNotNull(resolver.openInputStream(destination)).use { it.readBytes() })
             assertEquals(setOf("photos/000.png", "manifest.json"), entries.keys)
             assertArrayEquals(original, requireNotNull(entries["photos/000.png"]))
             val manifestText = requireNotNull(entries["manifest.json"]).toString(Charsets.UTF_8)

@@ -58,7 +58,7 @@ fun PlaceListScreen(
     onBack: () -> Unit,
     newlyCreatedPlaceId: String? = null,
     onMap: () -> Unit = {},
-    onExternalSearch: () -> Unit = {},
+    onExternalSearch: (() -> Unit)? = null,
     onDetail: (String) -> Unit = {}
 ) {
     val p = TripDesign.palette
@@ -130,7 +130,7 @@ fun PlaceListScreen(
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
             TripSecondaryButton(label = "지도에서 보기", onClick = onMap)
-            TripSecondaryButton(label = "외부 장소 검색", onClick = onExternalSearch)
+            onExternalSearch?.let { TripSecondaryButton(label = "외부 장소 검색", onClick = it) }
         }
         when (val result = state) {
             PlaceListState.Loading -> TripLoadingState("장소를 불러오는 중")

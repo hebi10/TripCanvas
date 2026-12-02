@@ -22,7 +22,7 @@ import com.hebi.tripcanvas.domain.validateExpense
 import com.hebi.tripcanvas.domain.validateMoney
 import com.hebi.tripcanvas.domain.validatePlace
 import com.hebi.tripcanvas.domain.validateSchedule
-import com.hebi.tripcanvas.domain.validateTrip
+import com.hebi.tripcanvas.domain.validateStoredTrip
 import java.time.LocalDateTime
 import org.json.JSONArray
 import org.json.JSONObject
@@ -298,7 +298,7 @@ object TripBackupCodec {
 
         val trips = snapshot.trips.associateBy { it.id }
         for (trip in snapshot.trips) {
-            require(validId(trip.id) && validateTrip(trip.toInput()).isValid) { "Invalid trip" }
+            require(validId(trip.id) && validateStoredTrip(trip.toInput()).isValid) { "Invalid trip" }
         }
         val places = snapshot.places.associateBy { it.id }
         val externalKeys = snapshot.places.filter { it.provider != null }

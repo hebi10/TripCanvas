@@ -80,8 +80,9 @@ fun ScheduleFormScreen(
     itemId: String?,
     initialDate: String,
     selectedPlaceId: String?,
+    onSelectedPlaceConsumed: () -> Unit,
     onBack: () -> Unit,
-    onSaved: () -> Unit,
+    onSaved: (String) -> Unit,
     onPickPlace: () -> Unit
 ) {
     val p = TripDesign.palette
@@ -120,9 +121,10 @@ fun ScheduleFormScreen(
             hydrated = true
         }
     }
-    LaunchedEffect(selectedPlaceId) {
-        if (!selectedPlaceId.isNullOrBlank()) {
+    LaunchedEffect(selectedPlaceId, hydrated) {
+        if (hydrated && !selectedPlaceId.isNullOrBlank()) {
             input = input.copy(placeId = selectedPlaceId)
+            onSelectedPlaceConsumed()
         }
     }
 
@@ -137,8 +139,10 @@ fun ScheduleFormScreen(
 
     fun performSave(allowOverlap: Boolean) {
         val current = trip ?: return
-        val validation = validateSchedule(input, current)
-        if (validation.errors.isNotEmpty()) {
+        val draft = input
+        val validation = validateSchedule(draft, current)
+        val normalized = validation.normalized
+        if (normalized == null) {
             errors = validation.errors
             return
         }
@@ -148,10 +152,10 @@ fun ScheduleFormScreen(
         scope.launch {
             try {
                 itineraryRepository.save(
-                    tripId = tripId, input = input, itemId = itemId, allowOverlap = allowOverlap
+                    tripId = tripId, input = draft, itemId = itemId, allowOverlap = allowOverlap
                 )
                 showOverlap = false
-                onSaved()
+                onSaved(normalized.date)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: ScheduleOverlapException) {

@@ -2,6 +2,7 @@ package com.hebi.tripcanvas.data
 
 import com.hebi.tripcanvas.data.local.TripDao
 import com.hebi.tripcanvas.data.local.TripEntity
+import com.hebi.tripcanvas.data.local.TripUpdateResult
 import com.hebi.tripcanvas.domain.TripInput
 import com.hebi.tripcanvas.domain.validateTrip
 import java.time.Clock
@@ -10,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 
 class TripPeriodConflictException(val affectedDates: List<String>) :
     IllegalStateException("Trip period leaves " + affectedDates.size + " schedules outside its dates")
+
+class TripCurrencyConflictException(val savedCurrencies: List<String>) :
+    IllegalStateException("Trip currency conflicts with saved finance")
 
 class TripRepository(
     private val dao: TripDao,
@@ -45,11 +49,7 @@ class TripRepository(
     suspend fun update(tripId: String, input: TripInput) {
         val valid = requireValid(input)
         val original = dao.findById(tripId) ?: throw NoSuchElementException("Trip not found")
-        if (valid.startDate != original.startDate || valid.endDate != original.endDate) {
-            val outside = dao.outOfRangeDates(tripId, valid.startDate, valid.endDate)
-            if (outside.isNotEmpty()) throw TripPeriodConflictException(outside)
-        }
-        val updated = dao.update(
+        when (val result = dao.updateWithinLimits(
             original.copy(
                 title = valid.title,
                 startDate = valid.startDate,
@@ -62,8 +62,12 @@ class TripRepository(
                 note = valid.note,
                 updatedAtMillis = clock.millis()
             )
-        )
-        if (updated != 1) throw NoSuchElementException("Trip was removed during editing")
+        )) {
+            TripUpdateResult.Updated -> Unit
+            TripUpdateResult.Missing -> throw NoSuchElementException("Trip was removed during editing")
+            is TripUpdateResult.PeriodConflict -> throw TripPeriodConflictException(result.affectedDates)
+            is TripUpdateResult.CurrencyConflict -> throw TripCurrencyConflictException(result.savedCurrencies)
+        }
     }
 
     suspend fun delete(tripId: String) {

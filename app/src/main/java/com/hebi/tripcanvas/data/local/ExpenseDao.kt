@@ -44,6 +44,17 @@ interface ExpenseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBudget(budget: TripBudgetEntity)
 
+    @Query("SELECT currencyCode FROM trips WHERE id = :tripId")
+    suspend fun tripCurrency(tripId: String): String?
+
+    @Transaction
+    suspend fun setBudgetInTripCurrency(budget: TripBudgetEntity) {
+        require(tripCurrency(budget.tripId) == budget.currencyCode) {
+            "여행 기본 통화가 바뀌었습니다. 다시 열어 예산을 확인해 주세요."
+        }
+        upsertBudget(budget)
+    }
+
     @Query("DELETE FROM trip_budgets WHERE tripId = :tripId")
     suspend fun clearBudget(tripId: String)
 }

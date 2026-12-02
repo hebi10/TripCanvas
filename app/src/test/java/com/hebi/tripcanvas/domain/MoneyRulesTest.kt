@@ -30,4 +30,9 @@ class MoneyRulesTest {
         val total = BigDecimal(a.amountDecimal) + BigDecimal(b.amountDecimal)
         assertEquals(BigDecimal("0.30"), total)
     }
+
+    @Test fun legacyCurrencyCanBeDisplayedWithoutInventingAnAmount() {
+        assertEquals("통화 확인 필요 (XXX)", displayMoney("0", "XXX"))
+        assertEquals("통화 확인 필요 (XXX)", displayMinor(0L, "XXX"))
+    }
 }

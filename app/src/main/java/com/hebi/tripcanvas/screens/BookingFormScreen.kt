@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.hebi.tripcanvas.data.BookingInput
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.BookingType
+import com.hebi.tripcanvas.data.backup.PortableMediaArchive
 import com.hebi.tripcanvas.data.toInput
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
@@ -45,7 +46,9 @@ import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BookingFormScreen(
@@ -98,31 +101,39 @@ fun BookingFormScreen(
     val documentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && bookingId != null) {
+        if (uri != null && bookingId != null && !saving) {
             error = null
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-                val mime = context.contentResolver.getType(uri).orEmpty()
-                val display = context.contentResolver.query(
-                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-                )?.use { cursor ->
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
-                } ?: "예약 문서"
-                saving = true
-                scope.launch {
-                    try {
-                        repository.attachDocument(tripId, bookingId, uri.toString(), display, mime)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failed: Exception) {
-                        error = "파일 참조 저장에 실패했습니다. 다시 선택해 주세요."
-                    } finally { saving = false }
+            saving = true
+            scope.launch {
+                try {
+                    val resolver = context.contentResolver
+                    val (mime, display) = withContext(Dispatchers.IO) {
+                        val type = resolver.getType(uri).orEmpty()
+                        val name = resolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                        }
+                        type to (name ?: "예약 문서")
+                    }
+                    repository.attachDocument(
+                        tripId, bookingId, uri.toString(), display, mime,
+                        retainReadPermission = {
+                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    ) { resolver.openInputStream(uri) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: SecurityException) {
+                    error = "파일 접근 권한을 유지할 수 없습니다. 다른 파일을 선택해 주세요."
+                } catch (failed: IllegalArgumentException) {
+                    error = "파일을 연결할 수 없습니다. 비어 있지 않은 10MB 이하의 지원 파일을 선택해 주세요."
+                } catch (_: Exception) {
+                    error = "파일을 읽거나 연결하지 못했습니다. 원본을 확인한 뒤 다시 선택해 주세요."
+                } finally {
+                    saving = false
                 }
-            } catch (failed: Exception) {
-                error = "파일 접근 권한을 유지할 수 없습니다. 다른 파일을 선택해 주세요."
             }
         }
     }
@@ -205,7 +216,7 @@ fun BookingFormScreen(
             )
             TripSectionHeading(
                 title = "예약 첨부",
-                supportingText = "PDF·이미지 연결 · 시스템 파일 선택기로 읽기 권한을 유지합니다."
+                supportingText = "PDF·JPEG·PNG·WebP·GIF·HEIC·HEIF·AVIF · 파일당 최대 10MB"
             )
             Text(
                 "문서 원본과 접근 URI는 JSON 백업에 포함되지 않습니다. 파일 이동·삭제 또는 " +
@@ -244,6 +255,13 @@ fun BookingFormScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
+                            if (runCatching { PortableMediaArchive.extension(document.mimeType, photo = false) }.isFailure) {
+                                Text(
+                                    "첨부 포함 백업에서 지원하지 않는 형식입니다. 지원 파일을 다시 첨부하고 이 연결을 제거하세요.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
+                                )
+                            }
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
@@ -287,7 +305,7 @@ fun BookingFormScreen(
                     onClick = {
                         error = null
                         try {
-                            documentPicker.launch(arrayOf("application/pdf", "image/*"))
+                            documentPicker.launch(PortableMediaArchive.bookingMimeTypes.toTypedArray())
                         } catch (failed: ActivityNotFoundException) {
                             error = "기기의 파일 선택기를 열 수 없습니다. 파일 관리 앱을 확인해 주세요."
                         }
