@@ -13,6 +13,7 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,6 +25,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class PortableAttachmentExportResult(val trips: Int, val files: Int, val originalBytes: Int)
+
+class PortableAttachmentSourceException(message: String) : IOException(message)
 
 /** Full portable archive creation. The archive never replaces or deletes its source files. */
 class PortableAttachmentBackupService(
@@ -52,7 +55,9 @@ class PortableAttachmentBackupService(
             }
             RestoreCheckpointCodec.validate(RestoreCheckpoint("portable", System.currentTimeMillis(), snapshot, attachments))
             val sources = snapshot.moments.mapNotNull { moment ->
-                moment.photoUri?.let { Source(uri = it, id = moment.id) }
+                moment.photoUri?.let {
+                    Source(uri = it, id = moment.id, displayName = moment.caption.take(60))
+                }
             } + attachments.map { attachment ->
                 Source(attachment.uriString, attachment.id, attachment.bookingId,
                     attachment.displayName, attachment.mimeType, attachment.addedAtMillis)
@@ -88,35 +93,50 @@ class PortableAttachmentBackupService(
                         val media = JSONArray()
                         sources.forEachIndexed { index, source ->
                             coroutine.ensureActive()
-                            val uri = Uri.parse(source.uri)
-                            require(uri.scheme == "content" && uri.authority != null)
-                            val mime = resolver.getType(uri)?.lowercase(Locale.ROOT)
-                                ?: throw IOException("첨부 파일 형식을 확인할 수 없습니다.")
-                            if (!source.photo) {
-                                require(source.mimeType?.lowercase(Locale.ROOT) == mime) {
-                                    "예약 첨부 파일 형식이 변경되었습니다."
+                            val kind = if (source.photo) "여행 사진" else "예약 첨부"
+                            val name = source.displayName?.ifBlank { null }?.let { " ‘$it’" }.orEmpty()
+                            val action = if (source.photo) {
+                                "방문·사진 기록에서 지원 형식의 파일을 다시 연결하세요."
+                            } else {
+                                "예약 편집에서 지원 파일을 다시 첨부하고 기존 연결을 제거하세요."
+                            }
+                            try {
+                                val uri = Uri.parse(source.uri)
+                                require(uri.scheme == "content" && uri.authority != null)
+                                val mime = resolver.getType(uri)?.lowercase(Locale.ROOT)
+                                    ?: throw IOException("첨부 파일 형식을 확인할 수 없습니다.")
+                                if (!source.photo) {
+                                    require(source.mimeType?.lowercase(Locale.ROOT) == mime) {
+                                        "예약 첨부 파일 형식이 변경되었습니다."
+                                    }
                                 }
+                                val entry = PortableMediaArchive.mediaPath(index, mime, source.photo)
+                                val row = JSONObject()
+                                    .put("kind", if (source.photo) "photo" else "booking")
+                                    .put("id", source.id)
+                                    .put("path", entry)
+                                    .put("mimeType", mime)
+                                if (!source.photo) {
+                                    row.put("bookingId", source.bookingId)
+                                        .put("displayName", source.displayName)
+                                        .put("addedAtMillis", source.addedAtMillis)
+                                }
+                                val input = resolver.openInputStream(uri)
+                                    ?: throw IOException("첨부 원본을 열 수 없습니다.")
+                                val copied = input.use {
+                                    zip.putNextEntry(ZipEntry(entry))
+                                    PortableMediaArchive.copyMedia(it, zip, PortableMediaArchive.MAX_MEDIA_BYTES - total)
+                                        .also { zip.closeEntry() }
+                                }
+                                total += copied.bytes
+                                media.put(row.put("bytes", copied.bytes).put("sha256", copied.sha256))
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                throw PortableAttachmentSourceException(
+                                    "$kind$name 파일을 백업할 수 없습니다. 형식·접근 권한과 용량(파일당 10MB, 전체 20MB)을 확인하세요. $action"
+                                )
                             }
-                            val entry = PortableMediaArchive.mediaPath(index, mime, source.photo)
-                            val row = JSONObject()
-                                .put("kind", if (source.photo) "photo" else "booking")
-                                .put("id", source.id)
-                                .put("path", entry)
-                                .put("mimeType", mime)
-                            if (!source.photo) {
-                                row.put("bookingId", source.bookingId)
-                                    .put("displayName", source.displayName)
-                                    .put("addedAtMillis", source.addedAtMillis)
-                            }
-                            val input = resolver.openInputStream(uri)
-                                ?: throw IOException("첨부 원본을 열 수 없습니다.")
-                            val copied = input.use {
-                                zip.putNextEntry(ZipEntry(entry))
-                                PortableMediaArchive.copyMedia(it, zip, PortableMediaArchive.MAX_MEDIA_BYTES - total)
-                                    .also { zip.closeEntry() }
-                            }
-                            total += copied.bytes
-                            media.put(row.put("bytes", copied.bytes).put("sha256", copied.sha256))
                         }
                         val manifest = JSONObject().put("format", "tripcanvas-portable-media")
                             .put("version", 1).put("media", media).put("originalBytes", total)

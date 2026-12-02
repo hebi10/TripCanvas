@@ -93,17 +93,20 @@ fun TripMapScreen(
     places: PlaceRepository,
     itinerary: ItineraryRepository,
     onBack: () -> Unit,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
+    onManagePlaces: () -> Unit,
     onPlace: (String) -> Unit,
     onSchedule: (String) -> Unit
 ) {
     val p = TripDesign.palette
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
         .collectAsState(initial = null)
-    val savedPlaces by remember(places, tripId) { places.observePlaces(tripId) }
-        .collectAsState(initial = emptyList())
-    val schedules by remember(itinerary, tripId) { itinerary.observeTrip(tripId) }
-        .collectAsState(initial = emptyList())
+    val placesResult by remember(places, tripId) { places.observePlaces(tripId) }
+        .collectAsState(initial = null)
+    val schedulesResult by remember(itinerary, tripId) { itinerary.observeTrip(tripId) }
+        .collectAsState(initial = null)
+    val savedPlaces = placesResult.orEmpty()
+    val schedules = schedulesResult.orEmpty()
     var selectedDate by rememberSaveable(tripId) { mutableStateOf(initialDate) }
     var selectedId by rememberSaveable(tripId) {
         mutableStateOf(initialPlaceId.takeUnless { it == "all" }.orEmpty())
@@ -125,11 +128,12 @@ fun TripMapScreen(
         PlacePin(place, label)
     }
     val focusedPlace = visiblePlaces.firstOrNull { it.id == selectedId }
-    LaunchedEffect(visiblePlaces, selectedId) {
-        val retained = retainedMapPlaceSelection(
-            selectedId, visiblePlaces.map { it.id }
-        )
-        if (retained != selectedId) selectedId = retained
+    val selectionReady = placesResult != null && (selectedDate == "all" || schedulesResult != null)
+    LaunchedEffect(visiblePlaces, selectedId, selectionReady) {
+        if (selectionReady) {
+            val retained = retainedMapPlaceSelection(selectedId, visiblePlaces.map { it.id })
+            if (retained != selectedId) selectedId = retained
+        }
     }
 
     val compactMapHeight = (LocalConfiguration.current.screenHeightDp * 0.40f).coerceIn(240f, 360f).dp
@@ -178,9 +182,9 @@ fun TripMapScreen(
                             )
                         }
                         TripPrimaryButton(
-                            label = "외부 장소 검색",
+                            label = if (onSearch != null) "외부 장소 검색" else "저장 장소 관리",
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = onSearch
+                            onClick = onSearch ?: onManagePlaces
                         )
                         TripRouteComparisonPanel(selectedDate = selectedDate, schedules = schedules, savedPlaces = savedPlaces)
                         TripMapPlacesPane(
@@ -216,9 +220,9 @@ fun TripMapScreen(
                             verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
                         ) {
                             TripPrimaryButton(
-                                label = "외부 장소 검색",
+                                label = if (onSearch != null) "외부 장소 검색" else "저장 장소 관리",
                                 modifier = Modifier.fillMaxWidth(),
-                                onClick = onSearch
+                                onClick = onSearch ?: onManagePlaces
                             )
                             focusedPlace?.let { place ->
                                 TripMapSelectedPlace(

@@ -30,7 +30,11 @@ data class TripValidation(
     val isValid: Boolean get() = normalized != null && errors.isEmpty()
 }
 
-fun validateTrip(input: TripInput): TripValidation {
+fun validateTrip(input: TripInput): TripValidation = validateTrip(input, stored = false)
+
+internal fun validateStoredTrip(input: TripInput): TripValidation = validateTrip(input, stored = true)
+
+private fun validateTrip(input: TripInput, stored: Boolean): TripValidation {
     val cleaned = input.copy(
         title = input.title.trim(),
         startDate = input.startDate.trim(),
@@ -62,8 +66,10 @@ fun validateTrip(input: TripInput): TripValidation {
     if (runCatching { ZoneId.of(cleaned.timeZoneId) }.isFailure) {
         errors[TripField.TimeZone] = "올바른 IANA 시간대를 입력해 주세요. 예: Asia/Seoul"
     }
-    if (runCatching { Currency.getInstance(cleaned.currencyCode) }.isFailure) {
-        errors[TripField.Currency] = "올바른 ISO 4217 통화 코드를 입력해 주세요. 예: KRW"
+    val currencySupported = validCurrency(cleaned.currencyCode) != null
+    val legacyCurrency = stored && runCatching { Currency.getInstance(cleaned.currencyCode) }.isSuccess
+    if (!currencySupported && !legacyCurrency) {
+        errors[TripField.Currency] = "금액을 표시할 수 있는 통화 코드를 입력해 주세요. 예: KRW"
     }
     if (cleaned.purpose.length > 120) {
         errors[TripField.Purpose] = "여행 목적은 120자 이내로 입력해 주세요."
@@ -77,7 +83,7 @@ fun validateTrip(input: TripInput): TripValidation {
 fun defaultTripInput(): TripInput {
     val zone = ZoneId.systemDefault().id
     val currency = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }
-        .getOrDefault("KRW")
+        .getOrNull()?.takeIf { validCurrency(it) != null } ?: "KRW"
     val today = LocalDate.now(ZoneId.systemDefault()).toString()
     return TripInput(startDate = today, endDate = today, timeZoneId = zone, currencyCode = currency)
 }

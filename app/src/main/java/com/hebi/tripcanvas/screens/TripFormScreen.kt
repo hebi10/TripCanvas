@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import com.hebi.tripcanvas.data.TripCurrencyConflictException
 import com.hebi.tripcanvas.data.TripPeriodConflictException
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.TripEntity
@@ -213,6 +214,11 @@ fun TripFormScreen(
                                         periodWarning = "기간 밖 일정 ${error.affectedDates.size}개 " +
                                             "($datesText). 일정을 기간 안으로 이동하거나 삭제한 뒤 " +
                                             "다시 저장해 주세요."
+                                    } catch (error: TripCurrencyConflictException) {
+                                        val currencies = error.savedCurrencies.joinToString(", ")
+                                        errors = errors + (TripField.Currency to
+                                            "예산·환율·분담 기록의 통화($currencies)와 일치하는 " +
+                                            "기본 통화를 선택해 주세요. 여러 통화가 섞여 있다면 경비에서 해당 기록을 확인해 주세요.")
                                     } catch (error: Exception) {
                                         saveFailed = true
                                     } finally {

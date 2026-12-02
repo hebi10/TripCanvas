@@ -37,6 +37,36 @@ class SettlementRulesTest {
         assertEquals(101L, rows.sumOf { it.amountMinor })
     }
 
+    @Test fun reorderingParticipantsDoesNotChangeEqualShares() {
+        val rows = allocateShares(101L, SplitMode.EQUAL, listOf("p2" to "", "p1" to ""), "KRW")
+        assertEquals(mapOf("p1" to 51L, "p2" to 50L), rows.associate { it.participantId to it.amountMinor })
+    }
+
+    @Test fun zeroPercentNeverReceivesARemainder() {
+        val rows = allocateShares(
+            10_001L, SplitMode.PERCENT, listOf("p0" to "0", "p2" to "50", "p1" to "50"), "KRW"
+        )
+        assertEquals(
+            mapOf("p0" to 0L, "p1" to 5_001L, "p2" to 5_000L),
+            rows.associate { it.participantId to it.amountMinor }
+        )
+    }
+
+    @Test fun largestRemainderGoesToClosestFractionalShare() {
+        val rows = allocateShares(
+            101L, SplitMode.PERCENT, listOf("p1" to "40", "p2" to "60"), "KRW"
+        )
+        assertEquals(listOf(40L, 61L), rows.map { it.amountMinor })
+    }
+
+    @Test fun identicalParticipantNamesAreDisambiguatedInStableOrder() {
+        val sameName = second.copy(displayName = first.displayName)
+        val reserved = second.copy(id = "p3", displayName = first.displayName + " (1)")
+        val labels = participantLabels(listOf(sameName, reserved, first))
+        assertEquals(mapOf("p1" to "민재 (2)", "p2" to "민재 (3)", "p3" to "민재 (1)"), labels)
+        assertEquals(labels, participantLabels(listOf(first, sameName, reserved)))
+    }
+
     @Test fun percentAndAmountSharesRequireExactTotals() {
         val percent = allocateShares(
             101L, SplitMode.PERCENT,

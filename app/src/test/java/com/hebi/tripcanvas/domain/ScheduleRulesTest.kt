@@ -46,6 +46,17 @@ class ScheduleRulesTest {
         assertFalse(validateSchedule(valid.copy(startTime = "25:00"), trip).errors.isEmpty())
     }
 
+    @Test fun rejects24HourMidnightWithoutChangingTheScheduleDate() {
+        val startAt24 = validateSchedule(valid.copy(startTime = "24:00", endTime = "00:30"), trip)
+        val endAt24 = validateSchedule(valid.copy(startTime = "00:00", endTime = "24:00"), trip)
+        val startAtMidnight = validateSchedule(valid.copy(startTime = "00:00", endTime = "00:30"), trip)
+
+        assertTrue(startAt24.errors.containsKey(ScheduleField.StartTime))
+        assertTrue(endAt24.errors.containsKey(ScheduleField.EndTime))
+        assertEquals(valid.date, startAtMidnight.normalized?.date)
+        assertEquals("00:00", startAtMidnight.normalized?.startTime)
+    }
+
     @Test fun overlappingTimesWarnButAdjacentTimesDoNot() {
         val candidate = requireNotNull(validateSchedule(valid, trip).normalized)
         val existing = listOf(

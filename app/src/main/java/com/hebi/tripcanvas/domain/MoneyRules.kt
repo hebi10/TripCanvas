@@ -30,7 +30,7 @@ fun validateMoney(input: String, currencyInput: String): ValidMoney? {
 }
 
 fun displayMoney(amountDecimal: String, currencyCode: String): String {
-    val currency = requireNotNull(validCurrency(currencyCode))
+    val currency = validCurrency(currencyCode) ?: return currencyNeedsReview(currencyCode)
     val number = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
         minimumFractionDigits = currency.defaultFractionDigits
         maximumFractionDigits = currency.defaultFractionDigits
@@ -38,3 +38,5 @@ fun displayMoney(amountDecimal: String, currencyCode: String): String {
     }
     return currency.currencyCode + " " + number.format(BigDecimal(amountDecimal))
 }
+
+internal fun currencyNeedsReview(code: String): String = "통화 확인 필요 ($code)"

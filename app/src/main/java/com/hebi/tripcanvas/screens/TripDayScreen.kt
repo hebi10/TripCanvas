@@ -101,7 +101,9 @@ fun TripDayScreen(
     onEdit: (String) -> Unit,
     onPlaces: () -> Unit,
     onMap: (String) -> Unit = {},
-    onWallpaper: ((String) -> Unit)? = null
+    onWallpaper: ((String) -> Unit)? = null,
+    savedScheduleDate: String? = null,
+    onSavedScheduleDateConsumed: () -> Unit = {}
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
@@ -119,10 +121,15 @@ fun TripDayScreen(
     }
     val tripState by tripFlow.collectAsState(initial = DayTripState.Loading)
     val trip = (tripState as? DayTripState.Ready)?.trip
-    LaunchedEffect(trip?.startDate, trip?.endDate, trip?.timeZoneId) {
+    LaunchedEffect(trip?.startDate, trip?.endDate, trip?.timeZoneId, savedScheduleDate) {
         val current = trip ?: return@LaunchedEffect
         val start = LocalDate.parse(current.startDate)
         val end = LocalDate.parse(current.endDate)
+        if (savedScheduleDate != null) {
+            val savedDate = runCatching { LocalDate.parse(savedScheduleDate) }.getOrNull()
+            if (savedDate != null && savedDate in start..end) selectedDate = savedScheduleDate
+            onSavedScheduleDateConsumed()
+        }
         val oldDate = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
         if (oldDate == null || oldDate.isBefore(start) || oldDate.isAfter(end)) {
             val today = Instant.now().atZone(ZoneId.of(current.timeZoneId)).toLocalDate()
@@ -231,22 +238,37 @@ fun TripDayScreen(
                         }
                     }
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                        Text(
-                            text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
-                                selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = p.textPrimary
-                        )
-                        Text("여행 " + (selected.toEpochDay() - start.toEpochDay() + 1) + "일차",
-                            style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val dateHeading: @Composable (Modifier) -> Unit = { modifier ->
+                        Column(modifier, verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
+                            Text(
+                                text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
+                                    selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = p.textPrimary
+                            )
+                            Text("여행 " + (selected.toEpochDay() - start.toEpochDay() + 1) + "일차",
+                                style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                        }
                     }
-                    TripSecondaryButton(label = "지도에서 보기", onClick = { onMap(selectedDate) })
+                    val mapButton: @Composable () -> Unit = {
+                        TripSecondaryButton(label = "지도에서 보기", onClick = { onMap(selectedDate) })
+                    }
+                    if (maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.3f) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                            dateHeading(Modifier.fillMaxWidth())
+                            mapButton()
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                        ) {
+                            dateHeading(Modifier.weight(1f))
+                            mapButton()
+                        }
+                    }
                 }
             }
             if (failedAction) {

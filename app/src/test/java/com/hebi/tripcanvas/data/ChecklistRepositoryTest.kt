@@ -115,6 +115,7 @@ private class FakeChecklistTripDao : TripDao {
         MutableStateFlow(trip.takeIf { it.id == tripId })
     override suspend fun findById(tripId: String): TripEntity? = trip.takeIf { it.id == tripId }
     override suspend fun outOfRangeDates(tripId: String, startDate: String, endDate: String) = emptyList<String>()
+    override suspend fun savedBaseCurrencies(tripId: String) = emptyList<String>()
     override suspend fun insert(trip: TripEntity) {}
     override suspend fun update(trip: TripEntity): Int = 0
     override suspend fun deleteById(tripId: String): Int = 0

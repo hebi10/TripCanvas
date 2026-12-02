@@ -28,21 +28,26 @@ object PortableMediaArchive {
     private const val HEADER_BYTES = 8 + 1 + SALT_BYTES + NONCE_BYTES
     const val MAX_ENVELOPE_BYTES = MAX_PAYLOAD_BYTES + HEADER_BYTES + TAG_BYTES
 
+    private val extensions = mapOf(
+        "image/jpeg" to "jpg",
+        "image/png" to "png",
+        "image/webp" to "webp",
+        "image/gif" to "gif",
+        "image/heic" to "heic",
+        "image/heif" to "heif",
+        "image/avif" to "avif"
+    )
+    internal val photoMimeTypes = extensions.keys
+    internal val bookingMimeTypes = photoMimeTypes + "application/pdf"
+
     fun extension(mimeType: String, photo: Boolean): String {
-        return when (mimeType.lowercase(Locale.ROOT)) {
-            "image/jpeg" -> "jpg"
-            "image/png" -> "png"
-            "image/webp" -> "webp"
-            "image/gif" -> "gif"
-            "image/heic" -> "heic"
-            "image/heif" -> "heif"
-            "image/avif" -> "avif"
-            "application/pdf" -> {
-                require(!photo) { "사진 기록에 PDF를 연결할 수 없습니다." }
-                "pdf"
-            }
-            else -> throw IllegalArgumentException("지원하지 않는 첨부 파일 형식입니다.")
-        }
+        val type = mimeType.lowercase(Locale.ROOT)
+        if (!photo && type == "application/pdf") return "pdf"
+        return requireNotNull(extensions[type]) { "지원하지 않는 첨부 파일 형식입니다." }
+    }
+
+    fun validateAttachmentSize(input: InputStream) {
+        readMedia(input, MAX_FILE_BYTES) { _, _ -> }
     }
 
     fun mediaPath(index: Int, mimeType: String, photo: Boolean): String {
@@ -60,7 +65,14 @@ object PortableMediaArchive {
     fun copyMedia(input: InputStream, output: OutputStream, remainingBytes: Int): CopiedMedia {
         require(remainingBytes in 0..MAX_MEDIA_BYTES)
         val digest = MessageDigest.getInstance("SHA-256")
-        val limit = minOf(MAX_FILE_BYTES, remainingBytes)
+        val total = readMedia(input, minOf(MAX_FILE_BYTES, remainingBytes)) { buffer, count ->
+            output.write(buffer, 0, count)
+            digest.update(buffer, 0, count)
+        }
+        return CopiedMedia(total, digest.digest().toHex())
+    }
+
+    private fun readMedia(input: InputStream, limit: Int, consume: (ByteArray, Int) -> Unit): Int {
         val buffer = ByteArray(8192)
         var total = 0
         try {
@@ -70,12 +82,11 @@ object PortableMediaArchive {
                 require(count > 0 && count <= limit - total) {
                     "첨부 파일의 개별 또는 전체 허용 용량을 초과했습니다."
                 }
-                output.write(buffer, 0, count)
-                digest.update(buffer, 0, count)
+                consume(buffer, count)
                 total += count
             }
             require(total > 0) { "빈 첨부 파일은 백업할 수 없습니다." }
-            return CopiedMedia(total, digest.digest().toHex())
+            return total
         } finally {
             buffer.fill(0)
         }

@@ -16,21 +16,26 @@ import kotlinx.coroutines.withContext
 
 internal enum class WallpaperExportStatus { Idle, Saving, Saved, Failed }
 
+internal data class WallpaperExportState(
+    val status: WallpaperExportStatus = WallpaperExportStatus.Idle,
+    val spec: WallpaperImageSpec? = null
+)
+
 internal class WallpaperExportViewModel : ViewModel() {
-    var status by mutableStateOf(WallpaperExportStatus.Idle)
+    var state by mutableStateOf(WallpaperExportState())
         private set
 
     fun pickerOpened() {
-        status = WallpaperExportStatus.Idle
+        state = WallpaperExportState()
     }
 
-    fun pickerFailed() {
-        status = WallpaperExportStatus.Failed
+    fun pickerFailed(spec: WallpaperImageSpec) {
+        state = WallpaperExportState(WallpaperExportStatus.Failed, spec)
     }
 
     fun save(context: Context, spec: WallpaperImageSpec, document: Uri? = null) {
-        if (status == WallpaperExportStatus.Saving) return
-        status = WallpaperExportStatus.Saving
+        if (state.status == WallpaperExportStatus.Saving) return
+        state = WallpaperExportState(WallpaperExportStatus.Saving, spec)
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             // A confirmed save owns its file transfer even if the editor closes or rotates.
             val completed = withContext(Dispatchers.IO + NonCancellable) {
@@ -58,7 +63,8 @@ internal class WallpaperExportViewModel : ViewModel() {
                     if (document != null && !handedOff) WallpaperImageStore.discardEmptyDocument(context, document)
                 }
             }
-            status = if (completed) WallpaperExportStatus.Saved else WallpaperExportStatus.Failed
+            val status = if (completed) WallpaperExportStatus.Saved else WallpaperExportStatus.Failed
+            state = WallpaperExportState(status, spec)
         }
     }
 }

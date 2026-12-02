@@ -1,12 +1,18 @@
 package com.hebi.tripcanvas.data
 
+import com.hebi.tripcanvas.data.backup.PortableMediaArchive
 import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
 import com.hebi.tripcanvas.data.local.BookingDao
 import com.hebi.tripcanvas.data.local.BookingEntity
 import com.hebi.tripcanvas.data.local.TripDao
+import java.io.IOException
+import java.io.InputStream
 import java.time.Clock
 import java.time.LocalDateTime
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class BookingType(val label: String) {
     FLIGHT("항공"), LODGING("숙소"), TRANSIT("교통"), ADMISSION("입장권"), OTHER("기타")
@@ -69,17 +75,23 @@ class BookingRepository(
         bookingId: String,
         uri: String,
         displayName: String,
-        mimeType: String
+        mimeType: String,
+        retainReadPermission: () -> Unit = {},
+        openInputStream: () -> InputStream?
     ): String {
         requireNotNull(dao.find(tripId, bookingId))
-        require(uri.startsWith("content://")) { "파일 제공자 URI만 연결할 수 있습니다." }
-        require(displayName.length in 1..250 && mimeType.length in 1..120)
-        require(mimeType == "application/pdf" || mimeType.startsWith("image/")) {
-            "이미지 또는 PDF만 첨부할 수 있습니다."
+        require(uri.startsWith("content://") && uri.length <= 2048) { "파일 제공자 URI만 연결할 수 있습니다." }
+        val name = displayName.trim().take(250).ifBlank { "예약 문서" }
+        val mime = mimeType.lowercase(Locale.ROOT)
+        withContext(Dispatchers.IO) {
+            PortableMediaArchive.extension(mime, photo = false)
+            val stream = openInputStream() ?: throw IOException("첨부 원본을 열 수 없습니다.")
+            stream.use { PortableMediaArchive.validateAttachmentSize(it) }
+            retainReadPermission()
         }
         val id = UUID.randomUUID().toString()
         dao.addAttachment(BookingAttachmentEntity(
-            id, bookingId, uri, displayName, mimeType, clock.millis()
+            id, bookingId, uri, name, mime, clock.millis()
         ))
         return id
     }

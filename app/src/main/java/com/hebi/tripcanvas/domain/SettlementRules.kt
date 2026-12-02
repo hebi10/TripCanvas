@@ -15,6 +15,26 @@ enum class SplitMode(val label: String) {
 
 data class SplitAmount(val participantId: String, val amountMinor: Long)
 
+internal fun participantLabels(participants: List<TripParticipantEntity>): Map<String, String> {
+    val usedLabels = participants.map { it.displayName }.toMutableSet()
+    val labels = mutableMapOf<String, String>()
+    participants.groupBy { it.displayName }.forEach { (name, matches) ->
+        if (matches.size == 1) {
+            labels[matches.single().id] = name
+        } else {
+            var number = 1
+            matches.sortedWith(compareBy({ it.createdAtMillis }, { it.id })).forEach { participant ->
+                var label: String
+                do {
+                    label = "$name (${number++})"
+                } while (!usedLabels.add(label))
+                labels[participant.id] = label
+            }
+        }
+    }
+    return labels
+}
+
 data class SettlementBalance(
     val participantId: String,
     val displayName: String,
@@ -94,7 +114,8 @@ fun allocateShares(
         SplitMode.EQUAL -> {
             val quotient = totalMinor / inputs.size
             val remainder = totalMinor % inputs.size
-            inputs.indices.map { quotient + if (it < remainder) 1L else 0L }
+            val extra = inputs.map { it.first }.sorted().take(remainder.toInt()).toSet()
+            inputs.map { (id, _) -> quotient + if (id in extra) 1L else 0L }
         }
         SplitMode.AMOUNT -> {
             inputs.map { (_, raw) ->
@@ -114,17 +135,15 @@ fun allocateShares(
             require(weights.fold(BigDecimal.ZERO, BigDecimal::add).compareTo(BigDecimal("100")) == 0) {
                 "비율 합계는 100%여야 합니다."
             }
-            val divided = weights.map {
-                BigDecimal.valueOf(totalMinor).multiply(it)
-                    .divide(BigDecimal("100"), 0, RoundingMode.DOWN)
-                    .longValueExact()
-            }.toMutableList()
-            val assigned = divided.fold(0L, Math::addExact)
-            val remainder = totalMinor - assigned
-            for (i in 0 until remainder.toInt()) {
-                divided[i % divided.size] = Math.addExact(divided[i % divided.size], 1L)
-            }
-            divided
+            val exact = weights.map { BigDecimal.valueOf(totalMinor).multiply(it).movePointLeft(2) }
+            val whole = exact.map { it.setScale(0, RoundingMode.DOWN).longValueExact() }
+            val remainder = (totalMinor - whole.fold(0L, Math::addExact)).toInt()
+            val extra = inputs.indices.filter { weights[it].signum() > 0 }
+                .sortedWith(compareByDescending<Int> { exact[it] - BigDecimal.valueOf(whole[it]) }
+                    .thenBy { inputs[it].first })
+                .take(remainder)
+                .toSet()
+            whole.mapIndexed { index, amount -> amount + if (index in extra) 1L else 0L }
         }
     }
     require(totals.all { it >= 0L })
@@ -132,6 +151,42 @@ fun allocateShares(
         "분담 금액 합계가 지출액과 일치하지 않습니다."
     }
     return inputs.mapIndexed { index, entry -> SplitAmount(entry.first, totals[index]) }
+}
+
+internal fun resolveExpenseShares(
+    totalMinor: Long,
+    mode: SplitMode,
+    inputs: List<Pair<String, String>>,
+    baseCurrencyCode: String,
+    saved: List<ExpenseShareEntity>
+): List<SplitAmount> {
+    val calculated = allocateShares(totalMinor, mode, inputs, baseCurrencyCode)
+    if (mode == SplitMode.AMOUNT || saved.size != inputs.size ||
+        saved.any { it.splitMode != mode.name || it.baseCurrencyCode != baseCurrencyCode || it.amountMinor < 0 } ||
+        runCatching { saved.map { it.amountMinor }.fold(0L, Math::addExact) }.getOrNull() != totalMinor
+    ) return calculated
+
+    val savedById = saved.associateBy { it.participantId }
+    return inputs.map { (id, value) ->
+        val old = savedById[id] ?: return calculated
+        if (mode == SplitMode.PERCENT) {
+            val weight = value.trim().toBigDecimalOrNull() ?: return calculated
+            val oldWeight = old.enteredValue.toBigDecimalOrNull() ?: return calculated
+            if (weight.compareTo(oldWeight) != 0 || (weight.signum() == 0 && old.amountMinor != 0L)) {
+                return calculated
+            }
+        }
+        SplitAmount(id, old.amountMinor)
+    }
+}
+
+internal fun ExpenseEntity.hasObsoleteFinance(
+    tripCurrency: String,
+    shares: List<ExpenseShareEntity>
+): Boolean {
+    val unsupported = validCurrency(tripCurrency) == null
+    return baseCurrencyCode?.let { it != tripCurrency || unsupported } == true ||
+        shares.any { it.baseCurrencyCode != tripCurrency || unsupported }
 }
 
 fun calculateSettlement(
@@ -174,9 +229,10 @@ fun calculateSettlement(
             )
         }
     }
+    val displayNames = participantLabels(participants)
     val balances = participants.map {
         SettlementBalance(
-            it.id, it.displayName,
+            it.id, displayNames.getValue(it.id),
             requireNotNull(amountsPaid[it.id]), requireNotNull(amountsOwed[it.id])
         )
     }
@@ -229,6 +285,6 @@ fun settlementFingerprint(
 }
 
 fun displayMinor(value: Long, currencyCode: String): String {
-    val digits = requireNotNull(validCurrency(currencyCode)).defaultFractionDigits
+    val digits = validCurrency(currencyCode)?.defaultFractionDigits ?: return currencyNeedsReview(currencyCode)
     return displayMoney(BigDecimal.valueOf(value, digits).toPlainString(), currencyCode)
 }

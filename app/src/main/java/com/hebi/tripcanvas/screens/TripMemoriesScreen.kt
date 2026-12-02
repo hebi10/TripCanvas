@@ -3,7 +3,6 @@ package com.hebi.tripcanvas.screens
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
-import com.hebi.tripcanvas.data.backup.TravelMediaExportService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -18,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,6 +30,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.hebi.tripcanvas.data.TravelJournalRepository
+import com.hebi.tripcanvas.data.backup.PhotoArchiveSourceException
+import com.hebi.tripcanvas.data.backup.PortableMediaArchive
+import com.hebi.tripcanvas.data.backup.TravelMediaExportService
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
@@ -46,6 +50,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -67,21 +72,27 @@ fun TripMemoriesScreen(
     val mediaExport = remember(context) { TravelMediaExportService(context.applicationContext) }
     var exporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    var relinkMomentId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
+    var relinkError by remember(tripId) { mutableStateOf<Pair<String, String>?>(null) }
+    var photoRefresh by remember(tripId) { mutableStateOf(0) }
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null && !exporting) {
             exporting = true
             exportStatus = null
-            error = null
+            exportError = null
             scope.launch {
                 try {
                     val copied = mediaExport.export(tripId, uri, moments)
                     exportStatus = "사진 원본 " + copied + "개 ZIP 내보내기 완료"
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (failed: PhotoArchiveSourceException) {
+                    exportError = failed.message + " 문제가 있는 기록의 사진을 다시 연결한 뒤 시도하세요."
                 } catch (_: Exception) {
-                    error = "사진 내보내기에 실패했습니다. 원본 접근 권한·파일 형식·저장 공간을 확인해 주세요."
+                    exportError = "사진 내보내기에 실패했습니다. 사진 개수·저장 공간을 확인하고 새 파일을 선택해 주세요."
                 } finally {
                     exporting = false
                 }
@@ -89,18 +100,51 @@ fun TripMemoriesScreen(
         }
     }
 
+    fun showPhotoError(momentId: String?, message: String) {
+        if (momentId == null) error = message else relinkError = momentId to message
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-                photoUri = uri.toString()
-                error = null
-            } catch (_: SecurityException) {
-                photoUri = null
-                error = "사진 접근 권한을 보관하지 못했습니다. 다시 선택해 주세요."
+        val momentId = relinkMomentId
+        relinkMomentId = null
+        if (uri != null && !saving) {
+            saving = true
+            scope.launch {
+                try {
+                    mediaExport.validatePhoto(uri)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    if (momentId == null) {
+                        photoUri = uri.toString()
+                    } else {
+                        check(journal.replaceMomentPhoto(tripId, momentId, uri.toString()))
+                        photoRefresh++
+                        exportStatus = null
+                        exportError = null
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failed: PhotoArchiveSourceException) {
+                    showPhotoError(momentId, failed.message.orEmpty())
+                } catch (_: Exception) {
+                    showPhotoError(momentId, "사진을 연결하지 못했습니다. 원본과 접근 권한을 확인한 뒤 다시 선택하세요.")
+                } finally {
+                    saving = false
+                }
             }
+        }
+    }
+    val choosePhoto: (String?) -> Unit = { momentId ->
+        if (momentId == null) error = null else relinkError = null
+        relinkMomentId = momentId
+        try {
+            picker.launch(PortableMediaArchive.photoMimeTypes.toTypedArray())
+        } catch (_: android.content.ActivityNotFoundException) {
+            relinkMomentId = null
+            showPhotoError(momentId, "기기의 파일 선택기를 열 수 없습니다.")
         }
     }
     TripPageFrame(title = "방문·사진 기록", onBack = onBack, contentSpacing = TripSpacing.md) {
@@ -144,18 +188,12 @@ fun TripMemoriesScreen(
                 TripSecondaryButton(
                     label = "사진 선택",
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                    onClick = {
-                        try {
-                            picker.launch(arrayOf("image/*"))
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            error = "기기의 파일 선택기를 열 수 없습니다."
-                        }
-                    }
+                    enabled = !saving && !exporting,
+                    onClick = { choosePhoto(null) }
                 )
                 photoUri?.let {
                     Text("사진이 선택되었습니다. 파일은 원본 위치에 보관됩니다.", color = palette.textSecondary)
-                    TravelPhotoThumbnail(it)
+                    TravelPhotoThumbnail(listOf(it))
                 }
                 TripTextField(
                     value = caption,
@@ -211,7 +249,7 @@ fun TripMemoriesScreen(
                         visits.firstOrNull { it.id == moment.visitId }?.titleSnapshot ?: "연결 해제된 방문",
                         color = palette.textSecondary)
                     if (moment.photoUri != null) {
-                        TravelPhotoThumbnail(moment.photoUri)
+                        TravelPhotoThumbnail(listOf(moment.photoUri), photoRefresh)
                         TripSecondaryButton(label = "사진 열기", onClick = {
                             try {
                                 val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -221,9 +259,17 @@ fun TripMemoriesScreen(
                                 context.startActivity(intent)
                                 error = null
                             } catch (_: Exception) {
-                                error = "사진 파일에 접근할 수 없습니다. 원본 파일 위치를 확인해 주세요."
+                                relinkError = moment.id to "사진 파일에 접근할 수 없습니다. 원본 사진을 다시 연결해 주세요."
                             }
                         })
+                        TripSecondaryButton(
+                            label = "사진 다시 연결",
+                            enabled = !saving && !exporting,
+                            onClick = { choosePhoto(moment.id) }
+                        )
+                        relinkError?.takeIf { it.first == moment.id }?.let {
+                            TripErrorState(title = "사진 연결 오류", description = it.second)
+                        }
                     }
                 }
             }
@@ -244,10 +290,11 @@ fun TripMemoriesScreen(
                         try {
                             exportPicker.launch("TripCanvas_photos_" + tripId.take(8) + ".zip")
                         } catch (_: android.content.ActivityNotFoundException) {
-                            error = "기기의 파일 선택기를 열 수 없습니다."
+                            exportError = "기기의 파일 선택기를 열 수 없습니다."
                         }
                     }
                 )
+                exportError?.let { TripErrorState(title = "사진 내보내기 오류", description = it) }
                 exportStatus?.let { TripStatusTag(it) }
             }
         }
@@ -260,27 +307,43 @@ internal fun formatMomentTime(timestamp: Long): String =
     DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(timestamp))
 
+private sealed interface TravelPhotoPreview {
+    data object Loading : TravelPhotoPreview
+    data object Unavailable : TravelPhotoPreview
+    data class Ready(val image: ImageBitmap) : TravelPhotoPreview
+}
+
 @Composable
-internal fun TravelPhotoThumbnail(uri: String) {
+internal fun TravelPhotoThumbnail(uris: List<String>, refresh: Int = 0) {
     val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(initialValue = null, key1 = uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openInputStream(Uri.parse(uri))?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply {
-                        inSampleSize = 8
-                    })?.asImageBitmap()
+    val preview by key(uris, refresh) {
+        produceState<TravelPhotoPreview>(TravelPhotoPreview.Loading, context) {
+            val image = withContext(Dispatchers.IO) {
+                uris.firstNotNullOfOrNull { source ->
+                    ensureActive()
+                    try {
+                        context.contentResolver.openInputStream(Uri.parse(source))?.use { stream ->
+                            BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply {
+                                inSampleSize = 8
+                            })?.asImageBitmap()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
-            }.getOrNull()
+            }
+            value = image?.let { TravelPhotoPreview.Ready(it) } ?: TravelPhotoPreview.Unavailable
         }
     }
-    if (image != null) {
-        Image(
-            bitmap = requireNotNull(image), contentDescription = "여행 기록 사진",
+    when (val result = preview) {
+        TravelPhotoPreview.Loading -> Text("사진을 불러오는 중입니다.")
+        TravelPhotoPreview.Unavailable -> Text("사진을 열 수 없습니다. 방문·사진 기록에서 원본을 다시 연결해 주세요.")
+        is TravelPhotoPreview.Ready -> Image(
+            bitmap = result.image, contentDescription = "여행 기록 사진",
             modifier = Modifier.fillMaxWidth().height(180.dp),
             contentScale = ContentScale.Fit
         )
-    } else {
-        Text("사진 미리보기를 열 수 없거나 불러오는 중입니다.")
     }
 }

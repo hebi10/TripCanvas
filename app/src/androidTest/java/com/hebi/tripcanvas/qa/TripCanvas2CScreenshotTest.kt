@@ -150,6 +150,11 @@ class TripCanvas2CScreenshotTest {
                 val phrase = "すみません、駅はどこですか？"
                 navigator.clickVisible(By.textContains(phrase), phrase)
                 saveAndVerifyWallpaper("w01-phrase-wallpaper-preview")
+                navigator.clickVisible(By.text("밝은 배경"), "밝은 배경")
+                assertTrue(
+                    "Changing the exported image clears the previous save confirmation.",
+                    device.wait(Until.gone(By.text("갤러리에 저장했습니다")), 5000)
+                )
 
                 device.pressBack()
                 awaitText("여행 한눈에")
@@ -606,6 +611,13 @@ class TripCanvas2CScreenshotTest {
             awaitText("여행 일정")
             click("11/20 금")
             awaitText("11월 20일 · 금요일")
+            val dateHeading = device.findObject(By.text("11월 20일 · 금요일"))
+            val mapAction = device.findObject(By.text("지도에서 보기"))
+            assertTrue(
+                "160% 글꼴에서 지도 버튼이 날짜 제목 아래에 있어야 합니다.",
+                dateHeading != null && mapAction != null &&
+                    dateHeading.visibleBounds.bottom <= mapAction.visibleBounds.top
+            )
             capture("21c-schedule-dark-font160-top")
             awaitText("공항 도착")
             capture("21d-schedule-dark-font160-card")
@@ -658,6 +670,12 @@ class TripCanvas2CScreenshotTest {
                 awaitText("저장 장소 관리")
                 navigator.clickVisible(By.desc("저장 장소 관리"), "저장 장소 관리", "여행 장소")
                 awaitText("여행 장소")
+            }
+
+            fun selectTestPlace() {
+                val bounds = resolvePlaceAction("선택", placeName).visibleBounds
+                assertTrue("장소 선택 터치 전송 실패", device.click(bounds.centerX(), bounds.centerY()))
+                awaitText("장소 연결 해제")
             }
 
             awaitText("제주 주말 여행")
@@ -756,10 +774,7 @@ class TripCanvas2CScreenshotTest {
                         bounds.width() > 0 && bounds.height() > 0 &&
                             bounds.left >= 0 && bounds.right <= device.displayWidth)
                 }
-                val select = resolvePlaceAction("선택", placeName)
-                val bounds = select.visibleBounds
-                assertTrue("장소 선택 터치 전송 실패", device.click(bounds.centerX(), bounds.centerY()))
-                awaitText("장소 연결 해제")
+                selectTestPlace()
             } catch (failure: AssertionError) {
                 val dir = File(context.getExternalFilesDir(null), "qa")
                 dir.mkdirs()
@@ -771,6 +786,14 @@ class TripCanvas2CScreenshotTest {
             }
             awaitText(placeName)
             capture("p09-schedule-place-linked-dark-font160")
+            navigator.clickVisible(By.text("장소 연결 해제"), "장소 연결 해제", "장소 미선택")
+            scenario.recreate()
+            awaitText("장소 미선택")
+            capture("p09a-schedule-place-unlinked-after-recreate")
+            navigator.clickVisible(By.text("장소 선택·추가"), "장소 선택·추가", "장소 연결")
+            awaitText("장소 검색")
+            enterFirstField(placeName)
+            selectTestPlace()
             awaitText("일정 저장")
             navigator.clickVisible(By.text("일정 저장"), "일정 저장", "여행 일정")
             awaitText(scheduleName)
@@ -1213,6 +1236,15 @@ class TripCanvas2CScreenshotTest {
                 assertTrue(originalBytes.contentEquals(requireNotNull(resolver.openInputStream(image)).use { it.readBytes() }))
                 assertEquals(original, runBlocking { database.travelJournalDao().observeMoments("qa-trip").first() })
                 assertEquals(1, pickerMonitor.hits)
+                val unreadablePhoto = newDocument("image/png", "png")
+                runBlocking {
+                    database.travelJournalDao().insertMoment(
+                        com.hebi.tripcanvas.data.local.TravelMomentEntity(
+                            "qa-empty-photo", "qa-trip", null, unreadablePhoto.toString(),
+                            "QA unreadable newer photo", 2000L
+                        )
+                    )
+                }
                 device.pressBack()
                 awaitText("작업 도구")
                 navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 요약")

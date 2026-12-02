@@ -67,9 +67,8 @@ class ExpenseRepository(
     }
 
     suspend fun setBudget(tripId: String, amount: String, currencyCode: String) {
-        requireNotNull(trips.findById(tripId)) { "Trip not found" }
         val valid = requireNotNull(validateMoney(amount, currencyCode)) { "Invalid budget" }
-        dao.upsertBudget(TripBudgetEntity(
+        dao.setBudgetInTripCurrency(TripBudgetEntity(
             tripId = tripId,
             amountDecimal = valid.amountDecimal,
             currencyCode = valid.currencyCode,

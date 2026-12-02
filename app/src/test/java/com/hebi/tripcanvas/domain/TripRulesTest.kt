@@ -35,6 +35,11 @@ class TripRulesTest {
         assertTrue(result.errors.containsKey(TripField.Currency))
     }
 
+    @Test fun rejectsCurrencyWithNoMinorUnitsInTravelForm() {
+        assertTrue(validateTrip(valid.copy(currencyCode = "XXX")).errors.containsKey(TripField.Currency))
+        assertTrue(validateStoredTrip(valid.copy(currencyCode = "XXX")).isValid)
+    }
+
     @Test fun validatesOptionalFieldsWithoutRequiringThem() {
         assertTrue(validateTrip(valid.copy(country = "", city = "", purpose = "", note = "")).isValid)
         assertTrue(validateTrip(valid.copy(note = "x".repeat(2001))).errors.containsKey(TripField.Note))

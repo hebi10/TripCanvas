@@ -75,11 +75,11 @@ fun TripReportScreen(
                 }
             }
             TripSectionHeading(title = "대표 기록 사진")
-            val cover = moments.firstOrNull { it.photoUri != null }?.photoUri
+            val coverCandidates = moments.mapNotNull { it.photoUri }
             TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(TripSpacing.md)) {
-                    if (cover != null) {
-                        TravelPhotoThumbnail(cover)
+                    if (coverCandidates.isNotEmpty()) {
+                        TravelPhotoThumbnail(coverCandidates)
                     } else {
                         Text("등록된 기록 사진이 없습니다.", color = palette.textSecondary)
                     }

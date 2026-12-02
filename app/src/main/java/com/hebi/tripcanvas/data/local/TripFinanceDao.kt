@@ -61,6 +61,12 @@ interface TripFinanceDao {
     @Query("SELECT * FROM expense_shares WHERE expenseId = :expenseId ORDER BY participantId")
     fun observeExpenseShares(expenseId: String): Flow<List<ExpenseShareEntity>>
 
+    @Query("SELECT * FROM expense_shares WHERE expenseId = :expenseId ORDER BY participantId")
+    suspend fun getExpenseShares(expenseId: String): List<ExpenseShareEntity>
+
+    @Query("SELECT * FROM expenses WHERE tripId = :tripId AND id = :expenseId")
+    suspend fun getExpense(tripId: String, expenseId: String): ExpenseEntity?
+
     @Query(
         "SELECT s.* FROM expense_shares s JOIN expenses e ON s.expenseId = e.id " +
             "WHERE e.tripId = :tripId ORDER BY s.expenseId,s.participantId"
@@ -89,16 +95,34 @@ interface TripFinanceDao {
 
     @Transaction
     suspend fun replaceExpenseFinance(
-        tripId: String,
-        expenseId: String,
+        expectedExpense: ExpenseEntity,
+        expectedTripCurrency: String,
         payer: String?,
         baseCurrency: String?,
         rate: String?,
         rateDate: String?,
         rateSource: String?,
         now: Long,
-        rows: List<ExpenseShareEntity>
+        rows: List<ExpenseShareEntity>,
+        expectedShares: List<ExpenseShareEntity>? = null
     ) {
+        val tripId = expectedExpense.tripId
+        val expenseId = expectedExpense.id
+        require(getTrip(tripId)?.currencyCode == expectedTripCurrency) {
+            "여행 기본 통화가 바뀌었습니다. 다시 열어 환율과 분담을 확인해 주세요."
+        }
+        require(getExpense(tripId, expenseId) == expectedExpense) {
+            "지출 내역이 바뀌었습니다. 다시 열어 환율과 분담을 확인해 주세요."
+        }
+        val currentShares = getExpenseShares(expenseId)
+        require(expectedShares == null || currentShares == expectedShares) {
+            "분담 내역이 바뀌었습니다. 다시 열어 확인해 주세요."
+        }
+        if (expectedExpense.payerParticipantId == payer && expectedExpense.baseCurrencyCode == baseCurrency &&
+            expectedExpense.rateToBaseDecimal == rate && expectedExpense.rateDate == rateDate &&
+            expectedExpense.rateSource == rateSource && currentShares.toSet() == rows.toSet()
+        ) return
+
         require(updateExpenseFinance(
             tripId, expenseId, payer, baseCurrency, rate, rateDate, rateSource, now
         ) == 1)

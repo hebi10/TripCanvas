@@ -6,8 +6,10 @@ import com.hebi.tripcanvas.data.local.ExpenseShareEntity
 import com.hebi.tripcanvas.data.local.TripFinanceDao
 import com.hebi.tripcanvas.data.local.TripParticipantEntity
 import com.hebi.tripcanvas.domain.SplitMode
-import com.hebi.tripcanvas.domain.allocateShares
 import com.hebi.tripcanvas.domain.convertedMinor
+import com.hebi.tripcanvas.domain.hasObsoleteFinance
+import com.hebi.tripcanvas.domain.resolveExpenseShares
+import com.hebi.tripcanvas.domain.validCurrency
 import com.hebi.tripcanvas.domain.validateExchangeRate
 import java.time.Clock
 import java.util.UUID
@@ -51,15 +53,16 @@ class TripFinanceRepository(
         tripId: String,
         expenseId: String,
         rateInput: String,
-        rateDateInput: String
+        rateDateInput: String,
+        expectedBaseCurrency: String? = null
     ) {
-        val trip = requireNotNull(finance.getTrip(tripId))
+        val baseCurrency = requireTripCurrency(tripId, expectedBaseCurrency)
         val expense = requireNotNull(expenses.find(tripId, expenseId))
-        val foreign = expense.currencyCode != trip.currencyCode
-        val rate = if (foreign) validateExchangeRate(rateInput, rateDateInput) else null
-        val date = if (foreign) rateDateInput.trim() else null
+        val foreign = expense.currencyCode != baseCurrency
+        val date = rateDateInput.trim().takeIf { foreign }
+        val rate = date?.let { validateExchangeRate(rateInput, it) }
         finance.replaceExpenseFinance(
-            tripId, expenseId, null, trip.currencyCode, rate, date,
+            expense, baseCurrency, null, baseCurrency, rate, date,
             if (foreign) "사용자 입력" else null,
             clock.millis(), emptyList()
         )
@@ -72,9 +75,10 @@ class TripFinanceRepository(
         rateInput: String,
         rateDateInput: String,
         mode: SplitMode,
-        shareInputs: List<Pair<String, String>>
+        shareInputs: List<Pair<String, String>>,
+        expectedBaseCurrency: String? = null
     ) {
-        val trip = requireNotNull(finance.getTrip(tripId))
+        val baseCurrency = requireTripCurrency(tripId, expectedBaseCurrency)
         val expense = requireNotNull(expenses.find(tripId, expenseId))
         require(finance.findParticipant(tripId, payerParticipantId) != null) {
             "결제자가 이 여행의 참가자가 아닙니다."
@@ -85,37 +89,71 @@ class TripFinanceRepository(
         for (id in unique) {
             require(finance.findParticipant(tripId, id) != null) { "다른 여행의 참가자입니다." }
         }
-        val foreign = expense.currencyCode != trip.currencyCode
-        val rate = if (foreign) validateExchangeRate(rateInput, rateDateInput) else null
-        val date = if (foreign) rateDateInput.trim() else null
+        val foreign = expense.currencyCode != baseCurrency
+        val date = rateDateInput.trim().takeIf { foreign }
+        val rate = date?.let { validateExchangeRate(rateInput, it) }
         val context = expense.copy(
             payerParticipantId = payerParticipantId,
-            baseCurrencyCode = trip.currencyCode,
+            baseCurrencyCode = baseCurrency,
             rateToBaseDecimal = rate,
             rateDate = date,
             rateSource = if (foreign) "사용자 입력" else null
         )
         val totalMinor = requireNotNull(
-            convertedMinor(context, trip.currencyCode, rate)
+            convertedMinor(context, baseCurrency, rate)
         ) { "환산 결과가 유효하지 않습니다." }
-        val amounts = allocateShares(totalMinor, mode, shareInputs, trip.currencyCode)
+        val saved = finance.getExpenseShares(expenseId)
+        val preserved = saved.takeIf {
+            expense.baseCurrencyCode == baseCurrency && expense.rateToBaseDecimal == rate && expense.rateDate == date
+        }.orEmpty()
+        val amounts = resolveExpenseShares(totalMinor, mode, shareInputs, baseCurrency, preserved)
         val inputsById = shareInputs.toMap()
         val rows = amounts.map { amount ->
             ExpenseShareEntity(
                 expenseId = expenseId,
                 participantId = amount.participantId,
                 amountMinor = amount.amountMinor,
-                baseCurrencyCode = trip.currencyCode,
+                baseCurrencyCode = baseCurrency,
                 splitMode = mode.name,
                 enteredValue = if (mode == SplitMode.EQUAL) ""
                     else requireNotNull(inputsById[amount.participantId]).trim()
             )
         }
         finance.replaceExpenseFinance(
-            tripId, expenseId, payerParticipantId, trip.currencyCode,
-            rate, date, if (foreign) "사용자 입력" else null,
-            clock.millis(), rows
+            expense, baseCurrency, payerParticipantId, baseCurrency, rate, date, context.rateSource,
+            clock.millis(), rows, saved
         )
+    }
+
+    suspend fun clearObsoleteFinance(tripId: String, expenseId: String, expectedBaseCurrency: String) {
+        val expense = requireNotNull(expenses.find(tripId, expenseId))
+        val shares = finance.getExpenseShares(expenseId)
+        require(expense.hasObsoleteFinance(expectedBaseCurrency, shares)) {
+            "현재 통화와 일치하지 않는 환율·분담이 없습니다."
+        }
+        finance.replaceExpenseFinance(
+            expectedExpense = expense,
+            expectedTripCurrency = expectedBaseCurrency,
+            payer = null,
+            baseCurrency = null,
+            rate = null,
+            rateDate = null,
+            rateSource = null,
+            now = clock.millis(),
+            rows = emptyList(),
+            expectedShares = shares
+        )
+    }
+
+    private suspend fun requireTripCurrency(tripId: String, expected: String?): String {
+        val current = requireNotNull(finance.getTrip(tripId)) { "여행을 찾을 수 없습니다." }.currencyCode
+        require(expected == null || current == expected) {
+            "여행 기본 통화가 바뀌었습니다. 다시 열어 환율과 분담을 확인해 주세요."
+        }
+        require(validCurrency(current) != null) {
+            "여행 편집에서 금액을 표시할 수 있는 기본 통화를 선택해 주세요."
+        }
+        return current
     }
 
     suspend fun confirm(tripId: String) =
