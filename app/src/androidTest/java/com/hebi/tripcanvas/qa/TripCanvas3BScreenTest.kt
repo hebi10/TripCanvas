@@ -352,28 +352,18 @@ class TripCanvas3BScreenTest {
         if (device.wait(Until.hasObject(uiSelector(text)), 8000)) return
         repeat(7) {
             dismissSystemAnr()
-            swipeUp()
+            navigator.scroll(down = true)
             if (device.wait(Until.hasObject(uiSelector(text)), 1100)) return
         }
         repeat(7) {
             dismissSystemAnr()
-            swipeDown()
+            navigator.scroll(down = false)
             if (device.wait(Until.hasObject(uiSelector(text)), 1100)) return
         }
         capture("99-failure")
         device.dumpWindowHierarchy(File(output(), "99-hierarchy.xml"))
         throw AssertionError("Expected UI text missing: " + text)
     }
-
-    private fun swipeUp() = device.swipe(
-        device.displayWidth / 2, device.displayHeight * 3 / 4,
-        device.displayWidth / 2, device.displayHeight / 3, 25
-    )
-
-    private fun swipeDown() = device.swipe(
-        device.displayWidth / 2, device.displayHeight / 3,
-        device.displayWidth / 2, device.displayHeight * 3 / 4, 25
-    )
 
     private fun output(): File = File(
         context.getExternalFilesDir(null), "qa3b"

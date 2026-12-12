@@ -374,6 +374,7 @@ fun TripDateField(
     label: String,
     date: String,
     error: String?,
+    buttonModifier: Modifier = Modifier.fillMaxWidth(),
     onDateSelected: (String) -> Unit
 ) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
@@ -382,7 +383,7 @@ fun TripDateField(
         TripSecondaryButton(
             label = label + "  " + date,
             onClick = { showPicker = true },
-            modifier = Modifier.fillMaxWidth()
+            modifier = buttonModifier
         )
         if (error != null) {
             Text(error, style = MaterialTheme.typography.bodyMedium, color = p.error)

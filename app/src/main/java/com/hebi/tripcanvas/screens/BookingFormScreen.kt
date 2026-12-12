@@ -182,32 +182,40 @@ fun BookingFormScreen(
             val local = input.startAtLocal.takeIf { it.isNotBlank() }?.let {
                 runCatching { java.time.LocalDateTime.parse(it) }.getOrNull()
             }
-            TripDateField(
-                label = "예약 날짜",
-                date = local?.toLocalDate()?.toString() ?: "선택",
-                error = null,
-                onDateSelected = { date ->
-                    if (local == null) datePendingTime = date
-                    else {
-                        input = input.copy(startAtLocal = bookingLocalMinute(date, local.hour, local.minute))
-                        error = null
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+            ) {
+                TripDateField(
+                    label = "예약 날짜",
+                    date = local?.toLocalDate()?.toString() ?: "선택",
+                    error = null,
+                    buttonModifier = if (local == null) Modifier.fillMaxWidth() else Modifier,
+                    onDateSelected = { date ->
+                        if (local == null) datePendingTime = date
+                        else {
+                            input = input.copy(startAtLocal = bookingLocalMinute(date, local.hour, local.minute))
+                            error = null
+                        }
                     }
+                )
+                if (local != null) {
+                    TripSecondaryButton(
+                        label = "현지 시각  " + input.startAtLocal.substringAfter("T").take(5),
+                        onClick = { datePendingTime = local.toLocalDate().toString() }
+                    )
+                    androidx.compose.material3.TextButton(onClick = {
+                        input = input.copy(startAtLocal = "")
+                        error = null
+                    }) { Text("예약 일시 지우기", color = palette.textPrimary) }
                 }
-            )
+            }
             if (local == null) {
                 Text("선택 사항입니다. 날짜 선택 후 여행지 시각을 지정하세요.", color = palette.textSecondary)
             } else {
-                TripSecondaryButton(
-                    label = "현지 시각  " + input.startAtLocal.substringAfter("T").take(5),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { datePendingTime = local.toLocalDate().toString() }
-                )
                 Text("일정 표시 · " + bookingDateLabel(input.startAtLocal),
                     style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                androidx.compose.material3.TextButton(onClick = {
-                    input = input.copy(startAtLocal = "")
-                    error = null
-                }) { Text("예약 일시 지우기", color = palette.textPrimary) }
             }
             datePendingTime?.let { date ->
                 BookingTimePicker(
