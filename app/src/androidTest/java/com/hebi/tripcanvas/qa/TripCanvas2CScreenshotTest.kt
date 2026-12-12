@@ -1031,7 +1031,13 @@ class TripCanvas2CScreenshotTest {
             awaitText("첨부 포함 암호화 백업(.tcm)")
             awaitText("평문 JSON")
             capture("s02-settings-backup-formats")
-            awaitText("광고 제거")
+            if (com.hebi.tripcanvas.BuildConfig.ADS_CONFIGURED) {
+                awaitText("광고 제거")
+            } else {
+                awaitText("개인정보·앱 정보")
+                assertTrue("광고 미사용 빌드에 구독 안내가 노출됐습니다.",
+                    !device.hasObject(By.text("광고 제거")) && !device.hasObject(By.text("구매 내역 복원·확인")))
+            }
             capture("s03-settings-subscription")
             awaitText("TripCanvas · " + com.hebi.tripcanvas.BuildConfig.VERSION_NAME +
                 " (" + com.hebi.tripcanvas.BuildConfig.VERSION_CODE + ")")

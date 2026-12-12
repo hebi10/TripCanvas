@@ -120,7 +120,9 @@ internal fun TripRouteComparisonPanel(
     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
         TripSectionHeading(
             title = "이동 경로 비교",
-            supportingText = "저장된 일정 순서대로 구간을 확인합니다. 경로 조회는 선택한 구간에서만 수행합니다."
+            supportingText = if (provider == null) {
+                "저장된 일정 순서로 구간을 표시합니다. 현재 이동 거리와 소요 시간은 제공되지 않습니다."
+            } else "저장된 일정 순서대로 구간을 확인합니다. 경로 조회는 선택한 구간에서만 수행합니다."
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),

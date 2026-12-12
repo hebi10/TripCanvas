@@ -123,66 +123,69 @@ fun SettingsScreen(
             }
         }
         TripDivider()
-        TripSectionHeading(
-            title = "광고 제거",
-            supportingText = "Google Play 구독을 통해 광고 없이 이용할 수 있습니다. 자동 갱신 구독이며 언제든 Play에서 취소할 수 있습니다."
-        )
-        val adFreeLabel = when {
-            billingState.adFree -> "광고 제거 구독 활성"
-            !billingState.resolved -> "구독 확인 중 · 연결이 완료되면 요금제가 표시됩니다."
-            else -> "광고 포함 무료 이용"
-        }
-        TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(TripSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
-            ) {
-                Text(adFreeLabel, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                if (!billingState.adFree && billingState.resolved) {
-                    val availablePlans = billingState.plans.filter {
-                        it.basePlanId == MONTHLY_PLAN_ID || it.basePlanId == YEARLY_PLAN_ID
-                    }.sortedBy { if (it.basePlanId == MONTHLY_PLAN_ID) 0 else 1 }
-                    availablePlans.forEach { plan ->
-                        val label = if (plan.basePlanId == MONTHLY_PLAN_ID) "월간" else "연간"
-                        TripSecondaryButton(
-                            label = "$label 광고 제거 · ${plan.price}",
-                            onClick = { onPurchase(plan.basePlanId) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (availablePlans.isEmpty()) {
-                        Text("현재 Google Play에서 조회된 구매 가능 요금제가 없습니다.",
-                            style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+        if (BuildConfig.ADS_CONFIGURED) {
+            TripSectionHeading(
+                title = "광고 제거",
+                supportingText = "Google Play 구독을 통해 광고 없이 이용할 수 있습니다. 자동 갱신 구독이며 언제든 Play에서 취소할 수 있습니다."
+            )
+            val adFreeLabel = when {
+                !billingState.resolved && billingState.message != null -> "구독 상태 확인 필요"
+                !billingState.resolved -> "구독 확인 중"
+                billingState.adFree -> "광고 제거 구독 활성"
+                else -> "광고 포함 무료 이용"
+            }
+            TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(TripSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                ) {
+                    Text(adFreeLabel, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                    if (!billingState.adFree && billingState.resolved) {
+                        val availablePlans = billingState.plans.filter {
+                            it.basePlanId == MONTHLY_PLAN_ID || it.basePlanId == YEARLY_PLAN_ID
+                        }.sortedBy { if (it.basePlanId == MONTHLY_PLAN_ID) 0 else 1 }
+                        availablePlans.forEach { plan ->
+                            val label = if (plan.basePlanId == MONTHLY_PLAN_ID) "월간" else "연간"
+                            TripSecondaryButton(
+                                label = "$label 광고 제거 · ${plan.price}",
+                                onClick = { onPurchase(plan.basePlanId) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (availablePlans.isEmpty()) {
+                            Text("현재 Google Play에서 조회된 구매 가능 요금제가 없습니다.",
+                                style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        }
                     }
                 }
             }
-        }
-        billingState.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TripSecondaryButton(
-            label = "Google Play에서 구독 관리",
-            onClick = {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://play.google.com/store/account/subscriptions")))
-                }.onFailure {
-                    Toast.makeText(context, "구독 관리 페이지를 열지 못했습니다.", Toast.LENGTH_SHORT).show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-        TripSecondaryButton(
-            label = "구매 내역 복원·확인",
-            onClick = onRestorePurchases,
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (privacyOptionsAvailable) {
+            billingState.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             TripSecondaryButton(
-                label = "광고 개인정보 선택 변경",
-                onClick = onPrivacyOptions,
+                label = "Google Play에서 구독 관리",
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/account/subscriptions")))
+                    }.onFailure {
+                        Toast.makeText(context, "구독 관리 페이지를 열지 못했습니다.", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
+            TripSecondaryButton(
+                label = "구매 내역 복원·확인",
+                onClick = onRestorePurchases,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (privacyOptionsAvailable) {
+                TripSecondaryButton(
+                    label = "광고 개인정보 선택 변경",
+                    onClick = onPrivacyOptions,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            TripDivider()
         }
-        TripDivider()
         TripSectionHeading(
             title = "개인정보·앱 정보",
             supportingText = "개인정보처리방침은 외부 브라우저에서 확인할 수 있습니다."

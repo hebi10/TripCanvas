@@ -48,9 +48,7 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["admobAppId"] = if (isAdConfigured) adsAppId else sampleAdsAppId
-        buildConfigField("boolean", "ADS_CONFIGURED", isAdConfigured.toString())
         buildConfigField("String", "ROUTE_PROXY_URL", "\"$approvedRouteProxyUrl\"")
-        buildConfigField("String", "ADMOB_BANNER_ID", "\"${if (isAdConfigured) adsBannerId else ""}\"")
     }
 
     signingConfigs {
@@ -65,7 +63,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "ADS_CONFIGURED", isAdConfigured.toString())
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"${if (isAdConfigured) adsBannerId else ""}\"")
+        }
         release {
+            // Keep Play builds ad-free until approval, even if a runner supplies test IDs.
+            buildConfigField("boolean", "ADS_CONFIGURED", "false")
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"\"")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("existingRelease")
             optimization {
                 enable = true
@@ -73,11 +78,11 @@ android {
         }
     }
 
-    if (!isAdConfigured) {
-        sourceSets {
+    sourceSets {
+        if (!isAdConfigured) {
             named("debug") { manifest.srcFile("src/ads-disabled/AndroidManifest.xml") }
-            named("release") { manifest.srcFile("src/ads-disabled/AndroidManifest.xml") }
         }
+        named("release") { manifest.srcFile("src/ads-disabled/AndroidManifest.xml") }
     }
 
     compileOptions {
@@ -93,18 +98,19 @@ android {
 
 androidComponents {
     onVariants { variant ->
+        val adsEnabledForVariant = variant.buildType == "debug" && isAdConfigured
         val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
         val verifyScript = rootProject.file("scripts/verify_ads_manifest.py")
         val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
         tasks.register<Exec>("verify${variantName}AdsManifest") {
             inputs.file(manifest)
             inputs.file(verifyScript)
-            inputs.property("adsConfigured", isAdConfigured)
+            inputs.property("adsConfigured", adsEnabledForVariant)
             executable("python3")
             argumentProviders.add(CommandLineArgumentProvider {
                 listOf(
                     verifyScript.absolutePath, manifest.get().asFile.absolutePath,
-                    if (isAdConfigured) "enabled" else "disabled",
+                    if (adsEnabledForVariant) "enabled" else "disabled",
                 )
             })
         }
