@@ -23,7 +23,7 @@ object TripDestinations {
     const val PlaceDetailRoute = "trip/{tripId}/places/{placeId}/detail"
     const val ChecklistRoute = "trip/{tripId}/checklist"
     const val ExpensesRoute = "trip/{tripId}/expenses"
-    const val NewExpenseRoute = "trip/{tripId}/expenses/new"
+    const val NewExpenseRoute = "trip/{tripId}/expenses/new?quick={quick}"
     const val EditExpenseRoute = "trip/{tripId}/expenses/{expenseId}/edit"
     const val ParticipantsRoute = "trip/{tripId}/participants"
     const val SettlementRoute = "trip/{tripId}/settlement"
@@ -72,7 +72,8 @@ object TripDestinations {
 
     fun checklist(tripId: String): String = "trip/" + tripId + "/checklist"
     fun expenses(tripId: String): String = "trip/" + tripId + "/expenses"
-    fun newExpense(tripId: String): String = "trip/" + tripId + "/expenses/new"
+    fun newExpense(tripId: String, quick: Boolean = false): String =
+        "trip/" + tripId + "/expenses/new" + if (quick) "?quick=true" else ""
     fun editExpense(tripId: String, itemId: String): String =
         "trip/" + tripId + "/expenses/" + itemId + "/edit"
 

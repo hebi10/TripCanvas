@@ -75,6 +75,7 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.calculateExpenseTotals
 import com.hebi.tripcanvas.domain.displayMoney
 import com.hebi.tripcanvas.domain.findNextItineraryItem
+import com.hebi.tripcanvas.domain.TripPhase
 import com.hebi.tripcanvas.domain.phase
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -237,12 +238,21 @@ private fun WorkspaceContent(
     onWallpaper: (() -> Unit)?
 ) {
     val p = TripDesign.palette
-    WorkspaceHeader(trip = trip, isPreview = isPreview)
+    val now = tripClock(trip?.let { ZoneId.of(it.timeZoneId) })
+    val phase = trip?.phase(now?.toInstant() ?: java.time.Instant.now())
+    WorkspaceHeader(trip = trip, phase = phase, isPreview = isPreview)
     WorkspaceOverview(
         trip = trip,
         isPreview = isPreview,
         schedules = schedules,
         visitedIds = visitedIds,
+        phase = phase,
+        now = now,
+        onChecklist = onChecklist,
+        onLive = onLive,
+        onSettlement = onSettlement,
+        onReport = onReport,
+        onMemories = onMemories,
         budget = budget,
         checklist = checklist,
         expenses = expenses
@@ -274,7 +284,7 @@ private fun WorkspaceContent(
 }
 
 @Composable
-private fun WorkspaceHeader(trip: TripEntity?, isPreview: Boolean) {
+private fun WorkspaceHeader(trip: TripEntity?, phase: TripPhase?, isPreview: Boolean) {
     val p = TripDesign.palette
     var showTravelDetails by rememberSaveable(trip?.id) { mutableStateOf(false) }
     Column(
@@ -310,7 +320,7 @@ private fun WorkspaceHeader(trip: TripEntity?, isPreview: Boolean) {
                     color = p.textSecondary
                 )
             }
-            TripStatusTag(label = if (isPreview) "화면 미리보기" else requireNotNull(trip).phase().label)
+            TripStatusTag(label = if (isPreview) "화면 미리보기" else requireNotNull(phase).label)
         }
         if (trip != null) {
             Text(
@@ -355,6 +365,13 @@ private fun WorkspaceHeader(trip: TripEntity?, isPreview: Boolean) {
 
 @Composable
 private fun WorkspaceOverview(
+    phase: TripPhase?,
+    now: java.time.ZonedDateTime?,
+    onChecklist: () -> Unit,
+    onLive: () -> Unit,
+    onSettlement: () -> Unit,
+    onReport: () -> Unit,
+    onMemories: () -> Unit,
     visitedIds: Set<String>,
     trip: TripEntity?,
     isPreview: Boolean,
@@ -364,7 +381,6 @@ private fun WorkspaceOverview(
     expenses: List<ExpenseEntity>
 ) {
     val p = TripDesign.palette
-    val now = tripClock(trip?.let { ZoneId.of(it.timeZoneId) })
     val next = now?.let { findNextItineraryItem(schedules, it.zone.id, it.toInstant(), visitedIds) }
     val nextTitle = when {
         isPreview -> "데이터 없음"
@@ -476,7 +492,26 @@ private fun WorkspaceOverview(
                     }
                 }
                 TripDivider()
-                WorkspaceMetric("다음 일정", nextTitle, nextDetail, compact = LocalDensity.current.fontScale < 1.4f)
+                if (phase == TripPhase.Completed) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TextButton(onClick = onSettlement) { Text("정산 확인", color = p.textPrimary) }
+                        TextButton(onClick = onMemories) { Text("기록 보기", color = p.textPrimary) }
+                        TextButton(onClick = onReport) { Text("리포트 보기", color = p.textPrimary) }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        WorkspaceMetric("다음 일정", nextTitle, nextDetail, modifier = Modifier.weight(1f),
+                            compact = LocalDensity.current.fontScale < 1.4f)
+                        if (phase == TripPhase.Active) {
+                            TextButton(onClick = onLive) { Text("오늘 보기", color = p.textPrimary) }
+                        } else if (phase == TripPhase.Upcoming) {
+                            TextButton(onClick = onChecklist) { Text("준비물 확인", color = p.textPrimary) }
+                        }
+                    }
+                }
             }
         }
     }

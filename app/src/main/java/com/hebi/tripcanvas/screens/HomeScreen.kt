@@ -91,6 +91,7 @@ fun HomeScreen(
     repository: TripRepository,
     onOpenSettings: () -> Unit,
     onCreateTrip: () -> Unit,
+    onToday: (String) -> Unit,
     onOpenTrip: (String) -> Unit,
     onEditTrip: (String) -> Unit,
     canRequestAds: Boolean = false,
@@ -101,6 +102,7 @@ fun HomeScreen(
     expenseRepository: ExpenseRepository? = null
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(TripListFilter.All) }
+    val now = tripClock(java.time.ZoneOffset.UTC)?.toInstant() ?: java.time.Instant.now()
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<TripEntity?>(null) }
@@ -180,7 +182,7 @@ fun HomeScreen(
             is TripListState.Ready -> {
                 val term = search.trim()
                 val filtered = result.trips.filter { trip ->
-                    selectedFilter.includes(trip.phase()) &&
+                    selectedFilter.includes(trip.phase(now)) &&
                         (term.isEmpty() || listOf(trip.title, trip.country, trip.city).any { it.contains(term, ignoreCase = true) })
                 }
                 if (filtered.isEmpty()) {
@@ -203,6 +205,8 @@ fun HomeScreen(
                         key(trip.id) {
                             TripListCard(
                                 trip = trip,
+                                now = now,
+                                onToday = { onToday(trip.id) },
                                 onOpen = { onOpenTrip(trip.id) },
                                 onEdit = { onEditTrip(trip.id) },
                                 onDelete = { deleteTarget = trip },
@@ -230,6 +234,8 @@ fun HomeScreen(
 @Composable
 private fun TripListCard(
     trip: TripEntity,
+    now: java.time.Instant,
+    onToday: () -> Unit,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -238,12 +244,12 @@ private fun TripListCard(
     expenseRepository: ExpenseRepository?
 ) {
     val p = TripDesign.palette
-    val phase = trip.phase()
+    val phase = trip.phase(now)
     val destination = listOf(trip.country, trip.city)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
     val timing = when (phase) {
-        TripPhase.Upcoming -> "출발 D-" + trip.daysUntil()
+        TripPhase.Upcoming -> "출발 D-" + trip.daysUntil(now)
         TripPhase.Active -> "여행 진행 중"
         TripPhase.Completed -> "지난 여행"
     }
@@ -360,7 +366,14 @@ private fun TripListCard(
             }
             summary?.let { current ->
                 TripDivider(modifier = Modifier.padding(vertical = TripSpacing.xs))
-                HomeTripMetrics(current, trip.currencyCode)
+                HomeTripMetrics(current, trip.currencyCode, compact = phase == TripPhase.Completed)
+            }
+            if (phase == TripPhase.Active) {
+                TripPrimaryButton(
+                    label = "오늘 일정 바로가기",
+                    onClick = onToday,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -372,9 +385,9 @@ private data class HomeTripSummary(
 )
 
 @Composable
-private fun HomeTripMetrics(summary: HomeTripSummary, currency: String) {
+private fun HomeTripMetrics(summary: HomeTripSummary, currency: String, compact: Boolean) {
     val p = TripDesign.palette
-    val budget = summary.budget?.takeIf { it.currencyCode == currency }
+    val budget = summary.budget?.takeUnless { compact }?.takeIf { it.currencyCode == currency }
     val usage = budget?.let { budgetUsageProgress(summary.spent, BigDecimal(it.amountDecimal)) }
     val expenseMetric: @Composable (Modifier) -> Unit = { modifier ->
         HomeMetric("경비", displayMoney(summary.spent.toPlainString(), currency), modifier) {
@@ -387,7 +400,7 @@ private fun HomeTripMetrics(summary: HomeTripSummary, currency: String) {
     }
     val packingMetric: @Composable (Modifier) -> Unit = { modifier ->
         HomeMetric("준비물", summary.completed.toString() + " / " + summary.total, modifier) {
-            if (summary.total > 0) {
+            if (!compact && summary.total > 0) {
                 TripProgressIndicator(checklistCompletionFraction(summary.completed, summary.total),
                     "준비 완료 " + summary.completed + " / " + summary.total)
                 Text((summary.completed * 100.0 / summary.total).roundToInt().toString() + "%",

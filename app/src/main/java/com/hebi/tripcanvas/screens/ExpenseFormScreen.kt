@@ -97,6 +97,7 @@ fun ExpenseFormScreen(
     places: PlaceRepository,
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    quick: Boolean = false,
     onReallocate: (String) -> Unit = { onSaved() }
 ) {
     val p = TripDesign.palette
@@ -146,6 +147,10 @@ fun ExpenseFormScreen(
     var input by rememberSaveable(tripId, itemId, stateSaver = ExpenseInputSaver) {
         mutableStateOf(ExpenseInput())
     }
+    var showDetails by rememberSaveable(tripId, itemId, quick) { mutableStateOf(!quick || itemId != null) }
+    var initialInput by rememberSaveable(tripId, itemId, stateSaver = ExpenseInputSaver) {
+        mutableStateOf(ExpenseInput())
+    }
     var hydrated by rememberSaveable(tripId, itemId) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -180,18 +185,19 @@ fun ExpenseFormScreen(
             ExpenseInput(
                 currencyCode = it.currencyCode,
                 date = local.toLocalDate().toString(),
-                time = local.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+                time = local.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT))
             )
         }
     }
     LaunchedEffect(trip?.id, original?.id, itemId) {
         if (!hydrated && trip != null && (itemId == null || original != null)) {
             input = if (itemId == null) requireNotNull(defaults) else requireNotNull(original).toInput()
+            initialInput = input
             hydrated = true
         }
     }
     val dirty = hydrated && (
-        if (itemId == null) input != defaults
+        if (itemId == null) input != initialInput
         else original != null && input != original.toInput()
     )
     val requestBack = {
@@ -202,7 +208,7 @@ fun ExpenseFormScreen(
     BackHandler(enabled = dirty || saving) { requestBack() }
 
     TripPageFrame(
-        title = if (itemId == null) "지출 추가" else "지출 편집",
+        title = if (quick) "빠른 지출 등록" else if (itemId == null) "지출 추가" else "지출 편집",
         onBack = requestBack,
         contentSpacing = TripSpacing.md
     ) {
@@ -223,20 +229,6 @@ fun ExpenseFormScreen(
                     title = "지출 정보",
                     supportingText = "* 표시 항목은 필수입니다. 금액은 통화별 소수 자릿수로 저장됩니다."
                 )
-                TripSectionHeading(
-                    title = "영수증 OCR (선택)",
-                    supportingText = "영수증 사진을 기기에서 인식합니다. 후보를 확인한 후에만 입력란에 반영하며 자동 저장하지 않습니다."
-                )
-                TripSecondaryButton(
-                    label = if (ocrBusy) "인식 중" else "영수증 사진에서 금액·날짜 읽기",
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !ocrBusy && !saving,
-                    onClick = { receiptPicker.launch(arrayOf("image/*")) }
-                )
-                ocrError?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error)
-                }
                 val amountField: @Composable (Modifier) -> Unit = { modifier ->
                     TripTextField(
                         modifier = modifier,
@@ -294,71 +286,99 @@ fun ExpenseFormScreen(
                             )
                         }
                 }
-                TripSectionHeading(
-                    title = "지출 일시",
-                    supportingText = "여행 현지 시각을 그대로 기록합니다. 선결제도 저장할 수 있습니다."
-                )
-                TripDateField(
-                    label = "지출 날짜 *",
-                    date = input.date,
-                    error = errors[ExpenseField.Date],
-                    onDateSelected = { input = input.copy(date = it); errors = errors - ExpenseField.Date }
-                )
-                TripTextField(
-                    value = input.time,
-                    onValueChange = { input = input.copy(time = it); errors = errors - ExpenseField.Time },
-                    label = "현지 시각 *",
-                    placeholder = "14:30",
-                    supportingText = errors[ExpenseField.Time] ?: "HH:mm · 여행 전 선결제 날짜도 저장 가능",
-                    isError = errors.containsKey(ExpenseField.Time),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-                )
-                TripSectionHeading(
-                    title = "분류·장소·메모",
-                    supportingText = "분류는 필수, 장소와 메모는 선택 사항입니다."
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                ) {
-                    ExpenseCategory.entries.forEach { category ->
-                        TripChoiceChip(
-                            label = category.label,
-                            selected = input.category == category,
-                            onClick = { input = input.copy(category = category) }
-                        )
-                    }
-                }
-                Text(
-                    "장소 연결 · 이 여행에 등록된 장소만 선택할 수 있습니다.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                ) {
-                    TripChoiceChip(
-                        label = "연결 안 함",
-                        selected = input.placeId.isBlank(),
-                        onClick = { input = input.copy(placeId = "") }
+                if (quick) {
+                    Text(
+                        input.date + " · " + input.time + " · " + input.category.label + " · " + trip!!.timeZoneId,
+                        style = MaterialTheme.typography.bodyMedium, color = p.textSecondary
                     )
-                    placeList.forEach { place ->
-                        TripChoiceChip(
-                            label = place.name,
-                            selected = input.placeId == place.id,
-                            onClick = { input = input.copy(placeId = place.id) }
-                        )
-                    }
+                    TripSecondaryButton(
+                        label = if (showDetails) "상세 입력 접기" else "일시·분류·영수증 등 상세 입력",
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !saving && !ocrBusy,
+                        onClick = { showDetails = !showDetails }
+                    )
                 }
-                TripTextField(
-                    value = input.note,
-                    onValueChange = { input = input.copy(note = it); errors = errors - ExpenseField.Note },
-                    label = "메모",
-                    supportingText = errors[ExpenseField.Note] ?: "최대 2,000자",
-                    isError = errors.containsKey(ExpenseField.Note),
-                    singleLine = false
-                )
+                if (showDetails) {
+                    TripSectionHeading(
+                        title = "영수증 OCR (선택)",
+                        supportingText = "영수증 사진을 기기에서 인식합니다. 후보를 확인한 후에만 입력란에 반영하며 자동 저장하지 않습니다."
+                    )
+                    TripSecondaryButton(
+                        label = if (ocrBusy) "인식 중" else "영수증 사진에서 금액·날짜 읽기",
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !ocrBusy && !saving,
+                        onClick = { receiptPicker.launch(arrayOf("image/*")) }
+                    )
+                    ocrError?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                    TripSectionHeading(
+                        title = "지출 일시",
+                        supportingText = "여행 현지 시각을 그대로 기록합니다. 선결제도 저장할 수 있습니다."
+                    )
+                    TripDateField(
+                        label = "지출 날짜 *",
+                        date = input.date,
+                        error = errors[ExpenseField.Date],
+                        onDateSelected = { input = input.copy(date = it); errors = errors - ExpenseField.Date }
+                    )
+                    TripTextField(
+                        value = input.time,
+                        onValueChange = { input = input.copy(time = it); errors = errors - ExpenseField.Time },
+                        label = "현지 시각 *",
+                        placeholder = "14:30",
+                        supportingText = errors[ExpenseField.Time] ?: "HH:mm · 여행 전 선결제 날짜도 저장 가능",
+                        isError = errors.containsKey(ExpenseField.Time),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+                    )
+                    TripSectionHeading(
+                        title = "분류·장소·메모",
+                        supportingText = "분류는 필수, 장소와 메모는 선택 사항입니다."
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                    ) {
+                        ExpenseCategory.entries.forEach { category ->
+                            TripChoiceChip(
+                                label = category.label,
+                                selected = input.category == category,
+                                onClick = { input = input.copy(category = category) }
+                            )
+                        }
+                    }
+                    Text(
+                        "장소 연결 · 이 여행에 등록된 장소만 선택할 수 있습니다.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                    ) {
+                        TripChoiceChip(
+                            label = "연결 안 함",
+                            selected = input.placeId.isBlank(),
+                            onClick = { input = input.copy(placeId = "") }
+                        )
+                        placeList.forEach { place ->
+                            TripChoiceChip(
+                                label = place.name,
+                                selected = input.placeId == place.id,
+                                onClick = { input = input.copy(placeId = place.id) }
+                            )
+                        }
+                    }
+                    TripTextField(
+                        value = input.note,
+                        onValueChange = { input = input.copy(note = it); errors = errors - ExpenseField.Note },
+                        label = "메모",
+                        supportingText = errors[ExpenseField.Note] ?: "최대 2,000자",
+                        isError = errors.containsKey(ExpenseField.Note),
+                        singleLine = false
+                    )
+                }
                 if (failed) {
                     TripErrorState(
                         title = "지출을 저장하지 못했습니다",
@@ -368,13 +388,18 @@ fun ExpenseFormScreen(
                 TripPrimaryButton(
                     label = if (saving) "저장 중" else "지출 저장",
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
+                    enabled = !saving && !ocrBusy,
                     onClick = {
-                        if (!saving) {
+                        if (!saving && !ocrBusy) {
                             val validated = validateExpense(input)
                             val next = validated.valid
                             when {
-                                next == null -> errors = validated.errors
+                                next == null -> {
+                                    errors = validated.errors
+                                    if (errors.keys.any { it != ExpenseField.Amount && it != ExpenseField.Currency }) {
+                                        showDetails = true
+                                    }
+                                }
                                 original != null && original.requiresAllocationReset(next) ->
                                     pendingReset = original to input
                                 else -> saveExpense(input)

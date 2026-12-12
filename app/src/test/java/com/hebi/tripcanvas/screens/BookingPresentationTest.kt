@@ -20,4 +20,11 @@ class BookingPresentationTest {
         assertEquals("첨부 1개", bookingAttachmentLabel(1))
         assertEquals("첨부 3개", bookingAttachmentLabel(3))
     }
+
+    @Test fun bookingPickerKeepsLocalCalendarDateAndValidMinuteRange() {
+        assertEquals("2028-02-29T00:00", bookingLocalMinute("2028-02-29", 0, 0))
+        assertEquals("2026-12-31T23:59", bookingLocalMinute("2026-12-31", 23, 59))
+        assertEquals(true, runCatching { bookingLocalMinute("2026-02-29", 0, 0) }.isFailure)
+        assertEquals(true, runCatching { bookingLocalMinute("2026-11-22", 24, 0) }.isFailure)
+    }
 }
