@@ -197,54 +197,59 @@ fun TripMapScreen(
                         )
                     }
                 } else {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.md)
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.md)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(3f),
-                            verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(TripSpacing.md)
                         ) {
-                            TripMapPane(
-                                pins = pins,
-                                selectedId = selectedId,
-                                mapHeight = 470.dp,
-                                onPinClick = { selectedId = it }
-                            )
-                            Text("핀 구분: 확정 일정 / 후보 일정 / 저장 장소. 좌표가 없는 장소는 목록에서 확인합니다.",
-                                style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                        }
-                        Column(
-                            modifier = Modifier.weight(2f),
-                            verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
-                        ) {
-                            TripPrimaryButton(
-                                label = if (onSearch != null) "외부 장소 검색" else "저장 장소 관리",
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = onSearch ?: onManagePlaces
-                            )
-                            focusedPlace?.let { place ->
-                                TripMapSelectedPlace(
-                                    place = place,
-                                    onDetail = { onPlace(place.id) }
+                            Column(
+                                modifier = Modifier.weight(3f),
+                                verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                            ) {
+                                TripMapPane(
+                                    pins = pins,
+                                    selectedId = selectedId,
+                                    mapHeight = 470.dp,
+                                    onPinClick = { selectedId = it }
+                                )
+                                Text("핀 구분: 확정 일정 / 후보 일정 / 저장 장소. 좌표가 없는 장소는 목록에서 확인합니다.",
+                                    style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                            }
+                            Column(
+                                modifier = Modifier.weight(2f),
+                                verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                            ) {
+                                TripPrimaryButton(
+                                    label = if (onSearch != null) "외부 장소 검색" else "저장 장소 관리",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = onSearch ?: onManagePlaces
+                                )
+                                focusedPlace?.let { place ->
+                                    TripMapSelectedPlace(
+                                        place = place,
+                                        onDetail = { onPlace(place.id) }
+                                    )
+                                }
+                                TripMapPlacesPane(
+                                    visiblePlaces = visiblePlaces,
+                                    dateItems = dateItems,
+                                    selectedId = selectedId,
+                                    onFocusPlace = { selectedId = it },
+                                    onPlace = onPlace,
+                                    onSchedule = onSchedule
                                 )
                             }
-                            TripMapPlacesPane(
-                                visiblePlaces = visiblePlaces,
-                                dateItems = dateItems,
-                                selectedId = selectedId,
-                                onFocusPlace = { selectedId = it },
-                                onPlace = onPlace,
-                                onSchedule = onSchedule
-                            )
                         }
+                        TripRouteComparisonPanel(
+                            selectedDate = selectedDate,
+                            schedules = schedules,
+                            savedPlaces = savedPlaces
+                        )
                     }
-                    TripRouteComparisonPanel(
-                        selectedDate = selectedDate,
-                        schedules = schedules,
-                        savedPlaces = savedPlaces
-                    )
                 }
             }
         }

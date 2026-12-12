@@ -41,6 +41,8 @@ import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
+import com.hebi.tripcanvas.domain.findNextItineraryItem
+import com.hebi.tripcanvas.domain.itineraryOrder
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.Duration
 import java.time.Instant
@@ -56,6 +58,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun tripClock(zone: ZoneId?): ZonedDateTime? {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val clock by produceState<ZonedDateTime?>(null, zone, lifecycleOwner) {
+        if (zone != null) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    val now = ZonedDateTime.now(zone)
+                    value = now
+                    val nextMinute = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+                    delay(Duration.between(now, nextMinute).toMillis().coerceAtLeast(1))
+                }
+            }
+        }
+    }
+    return clock?.takeIf { it.zone == zone }
+}
 
 private val visitClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
     .withResolverStyle(ResolverStyle.STRICT)
@@ -85,29 +105,13 @@ fun TripLiveScreen(
     var editingVisitId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var removingVisitId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     val zone = trip?.let { ZoneId.of(it.timeZoneId) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val clock by produceState<ZonedDateTime?>(null, zone, lifecycleOwner) {
-        if (zone != null) {
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    val now = ZonedDateTime.now(zone)
-                    value = now
-                    val nextMinute = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
-                    delay(Duration.between(now, nextMinute).toMillis().coerceAtLeast(1))
-                }
-            }
-        }
-    }
-    val now = clock?.takeIf { it.zone == zone }
+    val now = tripClock(zone)
     val today = now?.toLocalDate()?.toString()
-    val todays = items.filter { it.date == today }.sortedWith(
-        compareBy({ it.startTime ?: "99:99" }, { it.sortOrder })
-    )
+    val todays = items.filter { it.date == today }.sortedWith(itineraryOrder)
     val visitsByItem = visits.mapNotNull { visit -> visit.itineraryItemId?.let { it to visit } }.toMap()
     val visitedIds = visitsByItem.keys
     val visitedToday = todays.count { it.id in visitedIds }
-    val currentTime = now?.format(visitClockFormat)
-    val next = todays.firstOrNull { it.id !in visitedIds && (it.startTime == null || it.startTime >= currentTime.orEmpty()) }
+    val next = now?.let { findNextItineraryItem(todays, it.zone.id, it.toInstant(), visitedIds) }
     val todayReservations = if (today == null) emptyList() else reservations.filter {
         it.startAtLocal?.startsWith(today) == true
     }

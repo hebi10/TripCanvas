@@ -372,6 +372,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onBack = { navController.popBackStack() },
                                 isPreview = false,
                                 repository = tripRepository,
+                                journal = travelJournalRepository,
                                 tripId = tripId,
                                 onEdit = {
                                     if (tripId != null) {
@@ -445,7 +446,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                         ) { entry ->
                             val id = requireNotNull(entry.arguments?.getString("tripId"))
                             TripMemoriesScreen(
-                                tripId = id, journal = travelJournalRepository,
+                                tripId = id, journal = travelJournalRepository, trips = tripRepository,
                                 onBack = { navController.popBackStack() }
                             )
                         }

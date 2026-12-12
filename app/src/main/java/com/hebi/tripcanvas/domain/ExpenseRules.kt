@@ -39,7 +39,8 @@ data class ValidExpense(
 
 data class ExpenseValidation(val valid: ValidExpense?, val errors: Map<ExpenseField, String>)
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT)
+    .withResolverStyle(java.time.format.ResolverStyle.STRICT)
 
 fun validateExpense(input: ExpenseInput): ExpenseValidation {
     val errors = mutableMapOf<ExpenseField, String>()

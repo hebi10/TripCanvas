@@ -64,7 +64,6 @@ import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.domain.budgetUsageProgress
 import com.hebi.tripcanvas.domain.checklistCompletionFraction
 import androidx.compose.ui.platform.LocalDensity
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -96,6 +95,7 @@ fun TripWorkspaceScreen(
     repository: TripRepository? = null,
     tripId: String? = null,
     onEdit: () -> Unit = {},
+    journal: com.hebi.tripcanvas.data.TravelJournalRepository? = null,
     itineraryRepository: ItineraryRepository? = null,
     onSchedule: () -> Unit = {},
     onPlaces: () -> Unit = {},
@@ -136,6 +136,12 @@ fun TripWorkspaceScreen(
         }
     }
     val schedules by itineraryFlow.collectAsState(initial = emptyList())
+    val visitIdsFlow = remember(journal, tripId) {
+        if (journal != null && tripId != null) {
+            journal.visits(tripId).map { visits -> visits.mapNotNull { it.itineraryItemId }.toSet() }
+        } else kotlinx.coroutines.flow.flowOf(emptySet<String>())
+    }
+    val visitedIds by visitIdsFlow.collectAsState(initial = emptySet())
     val scheduleCount = schedules.size
     val checklistFlow = remember(checklistRepository, tripId) {
         if (checklistRepository != null && tripId != null) {
@@ -191,7 +197,7 @@ fun TripWorkspaceScreen(
                 description = "삭제되었거나 존재하지 않는 여행입니다."
             )
             else -> WorkspaceContent(trip = loaded, isPreview = false, scheduleCount = scheduleCount, onSchedule = onSchedule, onPlaces = onPlaces, onMap = onMap,
-                schedules = schedules, budget = budget, checklist = checklist, expenses = expenses,
+                schedules = schedules, visitedIds = visitedIds, budget = budget, checklist = checklist, expenses = expenses,
                 onChecklist = onChecklist, onExpenses = onExpenses,
                 onSettlement = onSettlement, onParticipants = onParticipants, onBookings = onBookings,
                 onLive = onLive, onMemories = onMemories, onReport = onReport, onWallpaper = onWallpaper)
@@ -212,6 +218,7 @@ private fun WorkspaceContent(
     trip: TripEntity?,
     isPreview: Boolean,
     scheduleCount: Int,
+    visitedIds: Set<String> = emptySet(),
     schedules: List<ItineraryItemEntity>,
     budget: TripBudgetEntity?,
     onSchedule: () -> Unit,
@@ -235,6 +242,7 @@ private fun WorkspaceContent(
         trip = trip,
         isPreview = isPreview,
         schedules = schedules,
+        visitedIds = visitedIds,
         budget = budget,
         checklist = checklist,
         expenses = expenses
@@ -347,6 +355,7 @@ private fun WorkspaceHeader(trip: TripEntity?, isPreview: Boolean) {
 
 @Composable
 private fun WorkspaceOverview(
+    visitedIds: Set<String>,
     trip: TripEntity?,
     isPreview: Boolean,
     schedules: List<ItineraryItemEntity>,
@@ -355,7 +364,8 @@ private fun WorkspaceOverview(
     expenses: List<ExpenseEntity>
 ) {
     val p = TripDesign.palette
-    val next = trip?.let { findNextItineraryItem(schedules, it.timeZoneId) }
+    val now = tripClock(trip?.let { ZoneId.of(it.timeZoneId) })
+    val next = now?.let { findNextItineraryItem(schedules, it.zone.id, it.toInstant(), visitedIds) }
     val nextTitle = when {
         isPreview -> "데이터 없음"
         schedules.isEmpty() -> "일정 미등록"
@@ -404,7 +414,7 @@ private fun WorkspaceOverview(
         val start = LocalDate.parse(it.startDate)
         val end = LocalDate.parse(it.endDate)
         val days = ChronoUnit.DAYS.between(start, end) + 1
-        val today = Instant.now().atZone(ZoneId.of(it.timeZoneId)).toLocalDate()
+        val today = now?.toLocalDate() ?: LocalDate.now(ZoneId.of(it.timeZoneId))
         when {
             today.isBefore(start) -> "출발 D-" + ChronoUnit.DAYS.between(today, start)
             today.isAfter(end) -> "여행 완료 · " + days + "일"

@@ -31,4 +31,10 @@ class TripLiveVisitTimeTest {
 
         assertNull(editedVisitTimestamp("2026-03-08", "02:30", original))
     }
+
+    @Test fun memoryShowsTripLocalDateAndTimeWithoutChangingInstant() {
+        val instant = Instant.parse("2026-12-02T02:23:00Z").toEpochMilli()
+        assertEquals("2026.12.02 11:23", formatMomentTime(instant, ZoneId.of("Asia/Seoul")))
+        assertEquals("2026.12.01 18:23", formatMomentTime(instant, ZoneId.of("America/Los_Angeles")))
+    }
 }

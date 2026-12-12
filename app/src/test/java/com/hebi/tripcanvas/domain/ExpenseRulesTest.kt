@@ -43,4 +43,10 @@ class ExpenseRulesTest {
         category = "FOOD", note = "", placeId = null,
         createdAtMillis = 1L, updatedAtMillis = 1L
     )
+
+    @Test fun expenseTimeRejectsEndOfDayRollover() {
+        assertTrue(ExpenseField.Time in validateExpense(input(time = "24:00")).errors)
+        assertEquals("2026-11-09T00:00:00", validateExpense(input(time = "00:00")).valid?.occurredAtLocal)
+        assertEquals("2026-11-09T23:59:00", validateExpense(input(time = "23:59")).valid?.occurredAtLocal)
+    }
 }
