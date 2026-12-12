@@ -293,7 +293,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 adFree = billingState.adFree,
                                 itineraryRepository = itineraryRepository,
                                 checklistRepository = checklistRepository,
-                                expenseRepository = expenseRepository
+                                expenseRepository = expenseRepository,
+                                isHomeCurrent = { navController.currentDestination?.route == TripDestinations.Home },
                             )
                         }
                         composable(TripDestinations.Settings) {
