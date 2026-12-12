@@ -33,6 +33,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.hebi.tripcanvas.data.ChecklistRepository
@@ -220,6 +221,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
             is SettingsLoadState.Ready -> {
                 key(state.preferences.onboardingCompleted) {
                     val navController = rememberNavController()
+                    val currentEntry by navController.currentBackStackEntryAsState()
                     fun externalPlaceSearchAction(tripId: String): (() -> Unit)? {
                         if (!photonPlaceSearch.available) return null
                         return { navController.navigate(TripDestinations.externalPlaceSearch(tripId)) }
@@ -293,7 +295,11 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 adFree = billingState.adFree,
                                 itineraryRepository = itineraryRepository,
                                 checklistRepository = checklistRepository,
-                                expenseRepository = expenseRepository
+                                expenseRepository = expenseRepository,
+                                isHomeCurrent = {
+                                    currentEntry?.destination?.route == TripDestinations.Home &&
+                                        navController.currentDestination?.route == TripDestinations.Home
+                                },
                             )
                         }
                         composable(TripDestinations.Settings) {

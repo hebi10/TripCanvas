@@ -1,5 +1,7 @@
 package com.hebi.tripcanvas.screens
 
+import com.hebi.tripcanvas.update.PlayUpdateDialog
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,12 +101,14 @@ fun HomeScreen(
     adFree: Boolean = true,
     itineraryRepository: ItineraryRepository? = null,
     checklistRepository: ChecklistRepository? = null,
-    expenseRepository: ExpenseRepository? = null
+    expenseRepository: ExpenseRepository? = null,
+    isHomeCurrent: () -> Boolean = { false },
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(TripListFilter.All) }
     val now = tripClock(java.time.ZoneOffset.UTC)?.toInstant() ?: java.time.Instant.now()
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
+    var menuTripId by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<TripEntity?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     val flow = remember(repository, refresh) {
@@ -210,6 +214,8 @@ fun HomeScreen(
                                 onOpen = { onOpenTrip(trip.id) },
                                 onEdit = { onEditTrip(trip.id) },
                                 onDelete = { deleteTarget = trip },
+                                showMenu = menuTripId == trip.id,
+                                onMenuChange = { menuTripId = if (it) trip.id else null },
                                 itineraryRepository = itineraryRepository,
                                 checklistRepository = checklistRepository,
                                 expenseRepository = expenseRepository
@@ -220,6 +226,11 @@ fun HomeScreen(
             }
         }
         TripHomeBanner(canRequestAds = canRequestAds, billingResolved = billingResolved, adFree = adFree)
+    }
+    PlayUpdateDialog {
+        val trips = (state as? TripListState.Ready)?.trips
+        trips != null && !searchVisible && deleteTarget == null &&
+            trips.none { it.id == menuTripId } && isHomeCurrent()
     }
     deleteTarget?.let { trip ->
         TripDeleteDialog(
@@ -239,6 +250,8 @@ private fun TripListCard(
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    showMenu: Boolean,
+    onMenuChange: (Boolean) -> Unit,
     itineraryRepository: ItineraryRepository?,
     checklistRepository: ChecklistRepository?,
     expenseRepository: ExpenseRepository?
@@ -253,7 +266,6 @@ private fun TripListCard(
         TripPhase.Active -> "여행 진행 중"
         TripPhase.Completed -> "지난 여행"
     }
-    var showMenu by remember(trip.id) { mutableStateOf(false) }
     val summaryFlow = remember(trip.id, trip.currencyCode, itineraryRepository, checklistRepository, expenseRepository) {
         if (itineraryRepository == null || checklistRepository == null || expenseRepository == null) {
             kotlinx.coroutines.flow.flowOf<HomeTripSummary?>(null)
@@ -316,7 +328,7 @@ private fun TripListCard(
                 }
                 Box {
                     IconButton(
-                        onClick = { showMenu = true },
+                        onClick = { onMenuChange(true) },
                         modifier = Modifier
                             .size(TripSizes.minimumTouchTarget)
                             .semantics { contentDescription = "${trip.title} 메뉴" }
@@ -329,7 +341,7 @@ private fun TripListCard(
                     }
                     DropdownMenu(
                         expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
+                        onDismissRequest = { onMenuChange(false) },
                         containerColor = p.surface,
                         tonalElevation = 0.dp,
                         shadowElevation = 0.dp,
@@ -338,14 +350,14 @@ private fun TripListCard(
                         DropdownMenuItem(
                             text = { Text("여행 편집") },
                             onClick = {
-                                showMenu = false
+                                onMenuChange(false)
                                 onEdit()
                             }
                         )
                         DropdownMenuItem(
                             text = { Text("여행 삭제", color = p.error) },
                             onClick = {
-                                showMenu = false
+                                onMenuChange(false)
                                 onDelete()
                             }
                         )
