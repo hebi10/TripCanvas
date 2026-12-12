@@ -117,6 +117,114 @@ class TripCanvas2CScreenshotTest {
     }
 
     @Test
+    fun measureTripCardsAndPhotoList() {
+        val original = runBlocking { database.backupDao().snapshot() }
+        val source = original.trips.single()
+        val trips = List(40) { index ->
+            source.copy(id = "sample-$index", title = "목록 여행 $index", createdAtMillis = 100L - index)
+        }
+        val dir = File(context.getExternalFilesDir(null), "qa").apply { mkdirs() }
+        val report = File(dir, "long-list-metrics.txt")
+        report.writeText("api=" + Build.VERSION.SDK_INT + " display=" +
+            device.displayWidth + "x" + device.displayHeight + "\n")
+        val photo = File.createTempFile("trip-preview-", ".png", context.cacheDir)
+        try {
+            runBlocking {
+                database.backupDao().replaceAll(original.copy(
+                    trips = trips,
+                    itineraries = trips.map { original.itineraries.single().copy(id = it.id, tripId = it.id, placeId = null) },
+                    checklist = trips.map { original.checklist.first().copy(id = it.id, tripId = it.id) },
+                    expenses = trips.map { original.expenses.first().copy(id = it.id, tripId = it.id, placeId = null) },
+                    budgets = trips.map { original.budgets.single().copy(tripId = it.id) },
+                    places = emptyList()
+                ))
+                val start = android.os.SystemClock.elapsedRealtime()
+                for (trip in trips) {
+                    assertEquals(1, database.itineraryDao().observeTripCount(trip.id).first())
+                    assertEquals(1, database.checklistDao().observeForTrip(trip.id).first().size)
+                    assertEquals(1, database.expenseDao().observeForTrip(trip.id).first().size)
+                    checkNotNull(database.expenseDao().observeBudget(trip.id).first())
+                }
+                report.appendText("sequential_40x4_first_emissions_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - start) + "\n")
+            }
+            val start = android.os.SystemClock.elapsedRealtime()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                awaitText("여행 40개")
+                awaitText("목록 여행 0")
+                awaitText("1 / 1")
+                report.appendText("launch_to_visible_summary_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - start) + "\n")
+                measureScroll(scenario, report, "home_40", By.text("목록 여행 0"))
+            }
+
+            val bitmap = android.graphics.Bitmap.createBitmap(1280, 960, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.BLUE)
+                photo.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            // Repeat one local test image to isolate thumbnail rendering from storage latency.
+            runBlocking {
+                database.backupDao().replaceAll(original.copy(moments = List(24) { index ->
+                    com.hebi.tripcanvas.data.local.TravelMomentEntity(
+                        "photo-$index", source.id, null, Uri.fromFile(photo).toString(), "목록 사진 $index", 100L - index
+                    )
+                }))
+            }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                click(source.title)
+                awaitText("여행 기록 열기")
+                navigator.clickVisible(By.desc("여행 기록 열기"), "여행 기록 열기", "새 기록")
+                awaitText("목록 사진 0")
+                awaitText("여행 기록 사진", By.desc("여행 기록 사진"))
+                awaitText("목록 사진 0")
+                measureScroll(scenario, report, "photos_24", By.text("목록 사진 0"))
+            }
+        } finally {
+            runBlocking { database.backupDao().replaceAll(original) }
+            photo.delete()
+        }
+    }
+
+    private fun measureScroll(
+        scenario: ActivityScenario<MainActivity>,
+        report: File,
+        label: String,
+        firstRow: BySelector
+    ) {
+        val durations = mutableListOf<Long>()
+        var droppedReports = 0
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+            durations.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
+            droppedReports += dropped
+        }
+        device.waitForIdle()
+        assertTrue("측정할 첫 항목이 표시되지 않습니다. " + label, device.hasObject(firstRow))
+        val before = android.os.Debug.getPss()
+        scenario.onActivity {
+            it.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        }
+        try {
+            repeat(4) {
+                swipeUp()
+                device.waitForIdle()
+            }
+            assertTrue("목록이 이동하지 않았습니다. " + label, !device.hasObject(firstRow))
+        } finally {
+            scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
+        }
+        instrumentation.waitForIdleSync()
+        val sorted = durations.filter { it > 0 }.sorted()
+        assertTrue("스크롤 프레임을 수집하지 못했습니다. " + label, sorted.isNotEmpty())
+        val p95 = sorted[(sorted.size * 95 - 1) / 100]
+        report.appendText("$label frames=" + sorted.size + " dropped_reports=" + droppedReports +
+            " p95_frame_ns=" + p95 + " pss_start_kib=" + before +
+            " pss_end_kib=" + android.os.Debug.getPss() + "\n")
+    }
+
+    @Test
     fun wallpaperRendererEnforcesImageBounds() {
         assertWallpaperImageSafeArea()
         assertWallpaperImageRejectsOverflow()
