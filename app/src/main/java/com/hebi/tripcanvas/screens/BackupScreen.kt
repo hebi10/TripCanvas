@@ -90,6 +90,8 @@ fun BackupScreen(
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var exportDialog by remember { mutableStateOf(false) }
+    var sourceError by remember { mutableStateOf<String?>(null) }
+    var checkingSources by remember { mutableStateOf(false) }
     var mediaExportDialog by remember { mutableStateOf(false) }
     var mediaImportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingMedia by remember { mutableStateOf<PendingMediaRestore?>(null) }
@@ -393,19 +395,43 @@ fun BackupScreen(
                 TripSectionHeading(title = "첨부 포함 암호화 (.tcm)")
                 Text(
                     "첨부 포함 암호화 백업(.tcm)은 사진·예약 문서의 실제 원본을 포함합니다. " +
-                        "최대 100개, 개별 10MB, 원본 합계 20MB이며 열 수 없는 원본이 있으면 저장하지 않습니다. " +
+                        "전체 여행에서 최대 100개, 개별 10MiB, 원본 합계 20MiB이며 열 수 없는 원본이 있으면 저장하지 않습니다. " +
                         "첨부 포함 백업 복원에서 원본과 연결 정보를 다시 복구할 수 있습니다.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textSecondary
                 )
+                sourceError?.let { TripErrorState(title = "첨부 확인 필요", description = it) }
                 TripSecondaryButton(
-                    label = "첨부 포함 암호화 백업 내보내기",
+                    label = if (checkingSources) "원본 확인 중" else "첨부 포함 암호화 백업 내보내기",
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { mediaExportDialog = true }
+                    onClick = {
+                        if (!busy) {
+                            busy = true
+                            checkingSources = true
+                            sourceError = null
+                            status = null
+                            error = null
+                            scope.launch {
+                                try {
+                                    mediaService.checkSources()
+                                    mediaExportDialog = true
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failed: PortableAttachmentSourceException) {
+                                    sourceError = failed.message
+                                } catch (_: Exception) {
+                                    sourceError = "원본을 확인하지 못했습니다. 기기 저장소를 확인해 주세요."
+                                } finally {
+                                    checkingSources = false
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
                 )
                 TripSectionHeading(title = "평문 JSON (.json)")
-                Text("암호화되지 않는 파일입니다. 개인정보가 포함될 수 있으므로 안전하게 보관하세요.",
+                Text("사진·예약 첨부 원본과 기기별 파일 주소는 제외됩니다. 복원 후 사진을 다시 연결할 수 있습니다. 개인정보가 포함된 평문 파일은 안전하게 보관하세요.",
                     style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                 TripSecondaryButton(
                     label = "평문 JSON 내보내기",

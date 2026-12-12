@@ -29,9 +29,10 @@ interface ExpenseDao {
     suspend fun clearExpenseShares(expenseId: String)
 
     @Transaction
-    suspend fun updateAndResetAllocation(item: ExpenseEntity): Int {
+    suspend fun updateCurrent(previous: ExpenseEntity, item: ExpenseEntity, resetAllocation: Boolean): Int {
+        check(find(item.tripId, item.id) == previous) { "Expense changed while saving" }
         val changed = update(item)
-        if (changed == 1) clearExpenseShares(item.id)
+        if (changed == 1 && resetAllocation) clearExpenseShares(item.id)
         return changed
     }
 

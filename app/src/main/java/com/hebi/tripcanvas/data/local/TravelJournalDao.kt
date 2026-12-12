@@ -27,7 +27,7 @@ interface TravelJournalDao {
     @Insert
     suspend fun insertMoment(record: TravelMomentEntity)
 
-    @Query("UPDATE travel_moments SET photoUri = :photoUri WHERE tripId = :tripId AND id = :momentId AND photoUri IS NOT NULL")
+    @Query("UPDATE travel_moments SET photoUri = :photoUri WHERE tripId = :tripId AND id = :momentId")
     suspend fun replaceMomentPhoto(tripId: String, momentId: String, photoUri: String): Int
 
     @Query("UPDATE visit_records SET visitAtUtcMillis = :visitAtUtcMillis WHERE tripId = :tripId AND id = :visitId")

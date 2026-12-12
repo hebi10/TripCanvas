@@ -62,12 +62,17 @@ class TripFinanceBookingIntegrationTest {
             val confirmed = db.financeDao().observeConfirmation("trip").first()
             assertEquals(summary.fingerprint, confirmed?.fingerprint)
 
-            expense.save(
-                "trip", ExpenseInput(
-                    amount = "11", currencyCode = "USD",
-                    date = "2026-11-11", time = "09:30"
-                ), id
+            val revised = ExpenseInput(
+                amount = "11", currencyCode = "USD", date = "2026-11-11", time = "09:30"
             )
+            assertTrue(runCatching { expense.save("trip", revised, id) }.isFailure)
+            assertEquals(row, db.expenseDao().find("trip", id))
+            assertEquals(split, db.financeDao().observeExpenseShares(id).first())
+            expense.save("trip", revised.copy(amount = "10.00", note = "메모"), id)
+            assertEquals(split, db.financeDao().observeExpenseShares(id).first())
+            assertTrue(runCatching { expense.save("trip", revised, id, resetApprovedFor = row) }.isFailure)
+            val current = requireNotNull(db.expenseDao().find("trip", id))
+            expense.save("trip", revised, id, resetApprovedFor = current)
             assertTrue(db.financeDao().observeExpenseShares(id).first().isEmpty())
             assertNull(db.expenseDao().find("trip", id)?.rateToBaseDecimal)
             assertNull(db.expenseDao().find("trip", id)?.payerParticipantId)

@@ -77,6 +77,7 @@ fun TripMemoriesScreen(
     var exportError by remember { mutableStateOf<String?>(null) }
     var relinkMomentId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var relinkError by remember(tripId) { mutableStateOf<Pair<String, String>?>(null) }
+    var sizeWarning by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var photoRefresh by remember(tripId) { mutableStateOf(0) }
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -113,12 +114,15 @@ fun TripMemoriesScreen(
             saving = true
             scope.launch {
                 try {
-                    mediaExport.validatePhoto(uri)
+                    val bytes = mediaExport.validatePhoto(uri)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.takePersistableUriPermission(
                             uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                         )
                     }
+                    sizeWarning = if (bytes > PortableMediaArchive.MAX_FILE_BYTES) {
+                        "이 사진은 10MiB를 초과해 첨부 포함 백업을 할 수 없습니다. ZIP으로 따로 보관하거나 더 작은 사진을 선택하세요."
+                    } else null
                     if (momentId == null) {
                         photoUri = uri.toString()
                     } else {
@@ -155,6 +159,7 @@ fun TripMemoriesScreen(
             Text("여행 시간대를 확인하는 중입니다.")
             return@TripPageFrame
         }
+        sizeWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         TripSectionHeading(title = "방문 기록", supportingText = "${visits.size}건의 실제 방문 · ${zone.id}")
         if (visits.isEmpty()) {
             TripEmptyState("방문 완료한 일정이 없습니다.", "사진은 방문과 연결하지 않고도 기록할 수 있습니다.")
@@ -197,6 +202,10 @@ fun TripMemoriesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !saving && !exporting,
                     onClick = { choosePhoto(null) }
+                )
+                Text(
+                    "ZIP은 사진당 25MiB, 여행당 200MiB까지입니다. 첨부 포함 백업은 파일당 10MiB, 모든 여행 합계 20MiB까지입니다.",
+                    style = MaterialTheme.typography.bodySmall, color = palette.textSecondary
                 )
                 photoUri?.let {
                     Text("사진이 선택되었습니다. 파일은 원본 위치에 보관됩니다.", color = palette.textSecondary)
@@ -269,14 +278,14 @@ fun TripMemoriesScreen(
                                 relinkError = moment.id to "사진 파일에 접근할 수 없습니다. 원본 사진을 다시 연결해 주세요."
                             }
                         })
-                        TripSecondaryButton(
-                            label = "사진 다시 연결",
-                            enabled = !saving && !exporting,
-                            onClick = { choosePhoto(moment.id) }
-                        )
-                        relinkError?.takeIf { it.first == moment.id }?.let {
-                            TripErrorState(title = "사진 연결 오류", description = it.second)
-                        }
+                    }
+                    TripSecondaryButton(
+                        label = if (moment.photoUri == null) "원본 사진 연결" else "사진 다시 연결",
+                        enabled = !saving && !exporting,
+                        onClick = { choosePhoto(moment.id) }
+                    )
+                    relinkError?.takeIf { it.first == moment.id }?.let {
+                        TripErrorState(title = "사진 연결 오류", description = it.second)
                     }
                 }
             }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -69,13 +70,14 @@ fun ExpenseSplitScreen(
         finance.expenseShares(expenseId)
     }.collectAsState(initial = null)
     val baseCurrency = trip?.currencyCode
-    var hydrated by remember(expenseId, baseCurrency) { mutableStateOf(false) }
-    var rate by remember(expenseId, baseCurrency) { mutableStateOf("") }
-    var rateDate by remember(expenseId, baseCurrency) { mutableStateOf("") }
-    var payerId by remember(expenseId, baseCurrency) { mutableStateOf("") }
-    var chosen by remember(expenseId, baseCurrency) { mutableStateOf<List<String>>(emptyList()) }
-    var mode by remember(expenseId, baseCurrency) { mutableStateOf(SplitMode.EQUAL) }
-    var values by remember(expenseId, baseCurrency) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var hydratedCurrency by rememberSaveable(expenseId) { mutableStateOf<String?>(null) }
+    val hydrated = baseCurrency != null && hydratedCurrency == baseCurrency
+    var rate by rememberSaveable(expenseId) { mutableStateOf("") }
+    var rateDate by rememberSaveable(expenseId) { mutableStateOf("") }
+    var payerId by rememberSaveable(expenseId) { mutableStateOf("") }
+    var chosen by rememberSaveable(expenseId) { mutableStateOf<List<String>>(emptyList()) }
+    var mode by rememberSaveable(expenseId) { mutableStateOf(SplitMode.EQUAL) }
+    var values by rememberSaveable(expenseId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var saving by remember { mutableStateOf(false) }
     var showRateOnlyConfirm by remember(expenseId, baseCurrency) { mutableStateOf(false) }
     var showClearObsolete by remember(expenseId, baseCurrency) { mutableStateOf(false) }
@@ -90,6 +92,8 @@ fun ExpenseSplitScreen(
             rateDate = current.rateDate.takeIf { sameBase } ?: current.occurredAtLocal.substringBefore("T")
             payerId = current.payerParticipantId.orEmpty()
             chosen = prior.map { it.participantId }
+            mode = SplitMode.EQUAL
+            values = emptyMap()
             if (prior.isNotEmpty()) {
                 mode = SplitMode.entries.firstOrNull {
                     it.name == prior.first().splitMode
@@ -103,7 +107,7 @@ fun ExpenseSplitScreen(
                         }
                     }
             }
-            hydrated = true
+            hydratedCurrency = baseCurrency
         }
     }
 

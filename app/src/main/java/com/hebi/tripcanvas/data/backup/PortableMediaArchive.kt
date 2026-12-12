@@ -46,6 +46,11 @@ object PortableMediaArchive {
         return requireNotNull(extensions[type]) { "지원하지 않는 첨부 파일 형식입니다." }
     }
 
+    internal fun measureMedia(input: InputStream, remainingBytes: Int, checkActive: () -> Unit): Int {
+        require(remainingBytes in 0..MAX_MEDIA_BYTES)
+        return readMedia(input, minOf(MAX_FILE_BYTES, remainingBytes)) { _, _ -> checkActive() }
+    }
+
     fun validateAttachmentSize(input: InputStream) {
         readMedia(input, MAX_FILE_BYTES) { _, _ -> }
     }

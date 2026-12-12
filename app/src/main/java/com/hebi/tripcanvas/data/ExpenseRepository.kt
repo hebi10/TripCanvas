@@ -7,6 +7,8 @@ import com.hebi.tripcanvas.data.local.TripBudgetEntity
 import com.hebi.tripcanvas.data.local.TripDao
 import com.hebi.tripcanvas.domain.ExpenseInput
 import com.hebi.tripcanvas.domain.ValidExpense
+import com.hebi.tripcanvas.domain.changesMoney
+import com.hebi.tripcanvas.domain.requiresAllocationReset
 import com.hebi.tripcanvas.domain.validateExpense
 import com.hebi.tripcanvas.domain.validateMoney
 import java.time.Clock
@@ -23,7 +25,12 @@ class ExpenseRepository(
     fun observeItem(tripId: String, itemId: String): Flow<ExpenseEntity?> = dao.observeById(tripId, itemId)
     fun observeBudget(tripId: String): Flow<TripBudgetEntity?> = dao.observeBudget(tripId)
 
-    suspend fun save(tripId: String, input: ExpenseInput, itemId: String? = null): String {
+    suspend fun save(
+        tripId: String,
+        input: ExpenseInput,
+        itemId: String? = null,
+        resetApprovedFor: ExpenseEntity? = null
+    ): String {
         requireNotNull(trips.findById(tripId)) { "Trip not found" }
         val valid = requireNotNull(validateExpense(input).valid) { "Invalid expense" }
         verifyPlace(tripId, valid)
@@ -40,8 +47,10 @@ class ExpenseRepository(
             ))
             return id
         }
-        val financialValueChanged =
-            previous.amountDecimal != valid.amountDecimal || previous.currencyCode != valid.currencyCode
+        if (previous.requiresAllocationReset(valid) || resetApprovedFor != null) {
+            check(resetApprovedFor == previous) { "Confirm the current allocation before changing this expense" }
+        }
+        val financialValueChanged = previous.changesMoney(valid)
         val updated = previous.copy(
                 amountDecimal = valid.amountDecimal,
                 currencyCode = valid.currencyCode,
@@ -56,8 +65,7 @@ class ExpenseRepository(
                 rateDate = if (financialValueChanged) null else previous.rateDate,
                 rateSource = if (financialValueChanged) null else previous.rateSource
             )
-        val affected = if (financialValueChanged) dao.updateAndResetAllocation(updated)
-            else dao.update(updated)
+        val affected = dao.updateCurrent(previous, updated, financialValueChanged)
         if (affected != 1) throw NoSuchElementException("Expense was removed")
         return previous.id
     }
