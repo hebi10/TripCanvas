@@ -49,4 +49,8 @@ class RouteEndpointPolicyTest {
         assertFalse(ConfiguredTripRouteProvider.validCoordinates(0.0, Double.NaN))
         assertFalse(ConfiguredTripRouteProvider.validCoordinates(0.0, Double.POSITIVE_INFINITY))
     }
+
+    @Test fun aValidEndpointAloneCannotEnableLocationTransmission() {
+        assertTrue(ConfiguredTripRouteProvider.create("https://routes.tripcanvas.example.com/v1/routes", null) == null)
+    }
 }

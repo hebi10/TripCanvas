@@ -113,27 +113,30 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
         (current as? ContextWrapper)?.baseContext
     }.filterIsInstance<Activity>().firstOrNull()
     val context = host.applicationContext
-    val billingManager = remember(context) { TripBillingManager(context) }
+    val billingManager = remember(context) {
+        if (BuildConfig.ADS_CONFIGURED) TripBillingManager(context) else null
+    }
     val adConsent = remember(activity) {
         if (BuildConfig.ADS_CONFIGURED) activity?.let(::TripAdConsent) else null
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(billingManager, lifecycleOwner) {
-        billingManager.connect()
+        billingManager?.connect()
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) billingManager.refresh()
+            if (event == Lifecycle.Event.ON_RESUME) billingManager?.refresh()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            billingManager.close()
+            billingManager?.close()
         }
     }
     DisposableEffect(adConsent) {
         adConsent?.request()
         onDispose { }
     }
-    val billingState by billingManager.state.collectAsState()
+    val billingState = billingManager?.state?.collectAsState()?.value
+        ?: com.hebi.tripcanvas.monetization.AdFreeBillingState()
     val canRequestAds by (adConsent?.canShowAds ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) })
         .collectAsState()
     val privacyOptionsAvailable by (adConsent?.privacyOptionsAvailable ?: remember {
@@ -309,8 +312,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                     navController.navigate(TripDestinations.BackupRoute)
                                 },
                                 billingState = billingState,
-                                onPurchase = { plan -> activity?.let { billingManager.purchase(it, plan) } },
-                                onRestorePurchases = { billingManager.refresh() },
+                                onPurchase = { plan -> activity?.let { billingManager?.purchase(it, plan) } },
+                                onRestorePurchases = { billingManager?.refresh() },
                                 onPrivacyOptions = { adConsent?.showPrivacyOptions() },
                                 privacyOptionsAvailable = privacyOptionsAvailable
                             )

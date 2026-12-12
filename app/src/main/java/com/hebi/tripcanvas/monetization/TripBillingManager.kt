@@ -66,18 +66,18 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
 
             override fun onBillingServiceDisconnected() {
                 connecting = false
-                mutableState.value = mutableState.value.copy(connected = false, resolved = false)
+                mutableState.value = AdFreeBillingState(message = "Google Play 연결이 끊겼습니다. 구매 내역을 다시 확인해 주세요.")
             }
         })
     }
 
     fun refresh() {
         if (!client.isReady) {
-            mutableState.value = mutableState.value.copy(resolved = false)
+            mutableState.value = mutableState.value.copy(resolved = false, message = null)
             connect()
             return
         }
-        mutableState.value = mutableState.value.copy(resolved = false)
+        mutableState.value = mutableState.value.copy(resolved = false, message = null)
         client.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder()
                 .setProductType(BillingClient.ProductType.SUBS)
@@ -154,7 +154,9 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
     }
 
     fun purchase(activity: Activity, basePlanId: String) {
-        if (!client.isReady || state.value.adFree) return
+        val current = state.value
+        if (!client.isReady || !current.connected || !current.resolved || current.adFree ||
+            current.plans.none { it.basePlanId == basePlanId }) return
         val detail = productDetails ?: return
         val offer = detail.subscriptionOfferDetails.orEmpty().firstOrNull {
             it.basePlanId == basePlanId && it.offerId == null

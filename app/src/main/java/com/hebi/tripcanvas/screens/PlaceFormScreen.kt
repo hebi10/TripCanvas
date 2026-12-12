@@ -112,7 +112,7 @@ fun PlaceFormScreen(
             else -> {
                 TripSectionHeading(
                     title = "장소 정보",
-                    supportingText = "좌표는 선택 사항입니다. 장소 이름만으로 일정에 연결할 수 있습니다."
+                    supportingText = "이름만으로 일정에 연결할 수 있습니다. 지도에 핀을 표시하려면 위도와 경도를 함께 입력하세요."
                 )
                 TripTextField(
                     value = input.name,

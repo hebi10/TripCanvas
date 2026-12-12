@@ -115,6 +115,7 @@ fun PlaceListScreen(
             supportingText = listOfNotNull(
                 trip?.title,
                 if (selectionMode) "일정에 연결할 장소를 선택하세요."
+                else if (onExternalSearch == null) "이 여행에 저장한 장소를 검색합니다. 새 장소는 직접 등록해 주세요."
                 else "저장한 장소를 검색하거나 직접 등록할 수 있습니다."
             ).joinToString("\n")
         )
