@@ -155,7 +155,7 @@ class TripCanvas2CScreenshotTest {
                 awaitText("1 / 1")
                 report.appendText("launch_to_visible_summary_ms=" +
                     (android.os.SystemClock.elapsedRealtime() - start) + "\n")
-                measureScroll(scenario, report, "home_40", By.text("목록 여행 0"))
+                measureScroll(scenario, report, "home_40", "목록 여행 ")
             }
 
             val bitmap = android.graphics.Bitmap.createBitmap(1280, 960, android.graphics.Bitmap.Config.ARGB_8888)
@@ -180,7 +180,7 @@ class TripCanvas2CScreenshotTest {
                 awaitText("목록 사진 0")
                 awaitText("여행 기록 사진", By.desc("여행 기록 사진"))
                 awaitText("목록 사진 0")
-                measureScroll(scenario, report, "photos_24", By.text("목록 사진 0"))
+                measureScroll(scenario, report, "photos_24", "목록 사진 ")
             }
         } finally {
             runBlocking { database.backupDao().replaceAll(original) }
@@ -188,11 +188,24 @@ class TripCanvas2CScreenshotTest {
         }
     }
 
+    private fun visibleRowNumbers(prefix: String): List<Int> {
+        // Re-query after Compose scrolls. A cached text node can outlive its on-screen bounds.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            instrumentation.uiAutomation.clearCache()
+        }
+        val viewport = device.findObject(By.scrollable(true))?.visibleBounds ?: return emptyList()
+        return device.findObjects(By.textStartsWith(prefix)).mapNotNull { row ->
+            val bounds = row.visibleBounds
+            if (bounds.isEmpty || !bounds.intersect(viewport)) return@mapNotNull null
+            row.text?.removePrefix(prefix)?.toIntOrNull()
+        }.sorted()
+    }
+
     private fun measureScroll(
         scenario: ActivityScenario<MainActivity>,
         report: File,
         label: String,
-        firstRow: BySelector
+        rowPrefix: String
     ) {
         val durations = mutableListOf<Long>()
         var droppedReports = 0
@@ -200,28 +213,34 @@ class TripCanvas2CScreenshotTest {
             durations.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
             droppedReports += dropped
         }
-        device.waitForIdle()
-        assertTrue("측정할 첫 항목이 표시되지 않습니다. " + label, device.hasObject(firstRow))
+        capture("scroll-${label}-start")
+        val startRows = visibleRowNumbers(rowPrefix)
+        report.appendText("$label start_rows=$startRows\n")
+        assertTrue("첫 항목이 표시되지 않습니다. $label $startRows", startRows.firstOrNull() == 0)
         val before = android.os.Debug.getPss()
         scenario.onActivity {
             it.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
         }
         try {
-            repeat(4) {
-                swipeUp()
-                device.waitForIdle()
-            }
-            assertTrue("목록이 이동하지 않았습니다. " + label, !device.hasObject(firstRow))
+            repeat(4) { navigator.scroll(down = true) }
         } finally {
             scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
         }
         instrumentation.waitForIdleSync()
+        val after = android.os.Debug.getPss()
+        capture("scroll-${label}-end")
+        val endRows = visibleRowNumbers(rowPrefix)
+        report.appendText("$label end_rows=$endRows\n")
+        assertTrue(
+            "목록 이동을 확인할 수 없습니다. $label $startRows → $endRows",
+            endRows.isNotEmpty() && endRows.first() > startRows.first() && endRows.last() > startRows.last()
+        )
         val sorted = durations.filter { it > 0 }.sorted()
         assertTrue("스크롤 프레임을 수집하지 못했습니다. " + label, sorted.isNotEmpty())
         val p95 = sorted[(sorted.size * 95 - 1) / 100]
         report.appendText("$label frames=" + sorted.size + " dropped_reports=" + droppedReports +
             " p95_frame_ns=" + p95 + " pss_start_kib=" + before +
-            " pss_end_kib=" + android.os.Debug.getPss() + "\n")
+            " pss_end_kib=" + after + "\n")
     }
 
     @Test
