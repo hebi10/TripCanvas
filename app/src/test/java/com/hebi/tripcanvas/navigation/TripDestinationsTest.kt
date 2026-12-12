@@ -54,4 +54,9 @@ class TripDestinationsTest {
             assertEquals(route, TripDestinations.routeForBuild(route, debugBuild = false))
         }
     }
+
+    @Test fun onlyTheLiveShortcutOpensTheShortExpenseForm() {
+        assertEquals("trip/t/expenses/new", TripDestinations.newExpense("t"))
+        assertEquals("trip/t/expenses/new?quick=true", TripDestinations.newExpense("t", quick = true))
+    }
 }

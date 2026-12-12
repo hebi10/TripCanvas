@@ -16,3 +16,6 @@ internal fun bookingDateLabel(localDateTime: String?): String {
 
 internal fun bookingAttachmentLabel(count: Int): String =
     if (count == 0) "첨부 없음" else "첨부 ${count}개"
+
+internal fun bookingLocalMinute(date: String, hour: Int, minute: Int): String =
+    java.time.LocalDate.parse(date).atTime(hour, minute).toString()

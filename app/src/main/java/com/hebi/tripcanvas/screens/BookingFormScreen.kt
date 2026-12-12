@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -50,6 +51,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val BookingInputSaver = listSaver<BookingInput, String>(
+    save = { listOf(it.type.name, it.title, it.startAtLocal, it.referenceNumber, it.note) },
+    restore = { BookingInput(BookingType.valueOf(it[0]), it[1], it[2], it[3], it[4]) }
+)
+
 @Composable
 fun BookingFormScreen(
     tripId: String,
@@ -73,13 +79,16 @@ fun BookingFormScreen(
         }.collectAsState(initial = emptyList())
         attached
     }
-    var input by remember(bookingId) { mutableStateOf(BookingInput()) }
-    var hydrated by remember(bookingId) { mutableStateOf(bookingId == null) }
+    var input by rememberSaveable(tripId, bookingId, stateSaver = BookingInputSaver) {
+        mutableStateOf(BookingInput())
+    }
+    var datePendingTime by rememberSaveable(tripId, bookingId) { mutableStateOf<String?>(null) }
+    var hydrated by rememberSaveable(tripId, bookingId) { mutableStateOf(bookingId == null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
     var removingId by remember { mutableStateOf<String?>(null) }
-    var showReference by rememberSaveable(bookingId) { mutableStateOf(false) }
+    var showReference by remember(bookingId) { mutableStateOf(false) }
     LaunchedEffect(stored?.id) {
         if (!hydrated && stored != null) {
             input = stored.toInput()
@@ -170,18 +179,53 @@ fun BookingFormScreen(
                 }
             }
             TripSectionHeading(title = "예약 일정")
-            TripTextField(
-                value = input.startAtLocal,
-                onValueChange = { input = input.copy(startAtLocal = it); error = null },
-                label = "예약 날짜·현지 시각",
-                placeholder = "2026-11-20T14:30",
-                supportingText = "선택 사항 · yyyy-MM-ddTHH:mm"
-            )
-            if (input.startAtLocal.isNotBlank()) {
-                Text(
-                    "일정 표시 · " + bookingDateLabel(input.startAtLocal),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
+            val local = input.startAtLocal.takeIf { it.isNotBlank() }?.let {
+                runCatching { java.time.LocalDateTime.parse(it) }.getOrNull()
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+            ) {
+                TripDateField(
+                    label = "예약 날짜",
+                    date = local?.toLocalDate()?.toString() ?: "선택",
+                    error = null,
+                    buttonModifier = if (local == null) Modifier.fillMaxWidth() else Modifier,
+                    onDateSelected = { date ->
+                        if (local == null) datePendingTime = date
+                        else {
+                            input = input.copy(startAtLocal = bookingLocalMinute(date, local.hour, local.minute))
+                            error = null
+                        }
+                    }
+                )
+                if (local != null) {
+                    TripSecondaryButton(
+                        label = "현지 시각  " + input.startAtLocal.substringAfter("T").take(5),
+                        onClick = { datePendingTime = local.toLocalDate().toString() }
+                    )
+                    androidx.compose.material3.TextButton(onClick = {
+                        input = input.copy(startAtLocal = "")
+                        error = null
+                    }) { Text("예약 일시 지우기", color = palette.textPrimary) }
+                }
+            }
+            if (local == null) {
+                Text("선택 사항입니다. 날짜 선택 후 여행지 시각을 지정하세요.", color = palette.textSecondary)
+            } else {
+                Text("일정 표시 · " + bookingDateLabel(input.startAtLocal),
+                    style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+            }
+            datePendingTime?.let { date ->
+                BookingTimePicker(
+                    date = date, hour = local?.hour ?: 12, minute = local?.minute ?: 0,
+                    onDismiss = { datePendingTime = null },
+                    onPicked = { value ->
+                        input = input.copy(startAtLocal = value)
+                        error = null
+                        datePendingTime = null
+                    }
                 )
             }
             TripSectionHeading(title = "확인번호·메모")
@@ -270,23 +314,7 @@ fun BookingFormScreen(
                                 TripSecondaryButton(
                                     label = "파일 열기",
                                     onClick = {
-                                        error = null
-                                        try {
-                                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(
-                                                    Uri.parse(document.uriString),
-                                                    document.mimeType
-                                                )
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(intent)
-                                        } catch (failed: ActivityNotFoundException) {
-                                            error = "파일을 열 수 있는 앱이 없습니다. PDF 또는 이미지 뷰어를 확인해 주세요."
-                                        } catch (failed: SecurityException) {
-                                            error = "파일 접근 권한이 만료됐습니다. 연결을 제거하고 다시 첨부해 주세요."
-                                        } catch (failed: Exception) {
-                                            error = "원본 파일이 이동·삭제됐거나 사용할 수 없습니다. 다시 첨부해 주세요."
-                                        }
+                                        error = openBookingFile(context, document)
                                     }
                                 )
                                 TripSecondaryButton(
@@ -378,4 +406,49 @@ fun BookingFormScreen(
             }
         )
     }
+}
+
+internal fun openBookingFile(
+    context: android.content.Context,
+    document: com.hebi.tripcanvas.data.local.BookingAttachmentEntity
+): String? = try {
+    val uri = Uri.parse(document.uriString)
+    require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
+    context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, document.mimeType)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    })
+    null
+} catch (_: ActivityNotFoundException) {
+    "파일을 열 수 있는 앱이 없습니다. PDF 또는 이미지 뷰어를 확인해 주세요."
+} catch (_: SecurityException) {
+    "파일 접근 권한이 만료됐습니다. 예약 편집에서 파일을 다시 첨부해 주세요."
+} catch (_: Exception) {
+    "원본 파일을 열지 못했습니다. 예약 편집에서 파일을 다시 첨부해 주세요."
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun BookingTimePicker(
+    date: String,
+    hour: Int,
+    minute: Int,
+    onDismiss: () -> Unit,
+    onPicked: (String) -> Unit
+) {
+    val state = androidx.compose.material3.rememberTimePickerState(
+        initialHour = hour, initialMinute = minute, is24Hour = true
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(date + " 현지 시각") },
+        shape = androidx.compose.ui.graphics.RectangleShape,
+        text = { androidx.compose.material3.TimeInput(state = state) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                onClick = { onPicked(bookingLocalMinute(date, state.hour, state.minute)) }
+            ) { Text("확인") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("취소") } }
+    )
 }

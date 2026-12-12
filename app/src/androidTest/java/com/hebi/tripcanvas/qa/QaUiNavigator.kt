@@ -108,7 +108,7 @@ internal class QaUiNavigator(private val device: UiDevice) {
         throw AssertionError("안정적인 화면 클릭 실패: $label ($lastObservation)")
     }
 
-    private fun scroll(down: Boolean) {
+    fun scroll(down: Boolean) {
         val direction = if (down) Direction.DOWN else Direction.UP
         val scrollable = device.findObject(By.scrollable(true))
         if (scrollable != null) {

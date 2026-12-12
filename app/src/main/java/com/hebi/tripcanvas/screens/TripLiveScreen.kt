@@ -88,6 +88,7 @@ fun TripLiveScreen(
     journal: TravelJournalRepository,
     bookings: BookingRepository,
     onBack: () -> Unit,
+    onBooking: (String) -> Unit,
     onExpenses: () -> Unit,
     onMemories: () -> Unit,
     onSchedule: (String) -> Unit,
@@ -203,14 +204,35 @@ fun TripLiveScreen(
             if (todayReservations.isEmpty()) {
                 Text("오늘 예정된 예약이 없습니다.", color = palette.textSecondary)
             } else {
-                todayReservations.forEach {
-                    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(TripSpacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                        ) {
-                            Text(it.title, style = MaterialTheme.typography.titleMedium)
-                            Text(it.startAtLocal?.substringAfter("T") ?: "시간 미정", color = palette.textSecondary)
+                val context = androidx.compose.ui.platform.LocalContext.current
+                todayReservations.forEach { booking ->
+                    androidx.compose.runtime.key(booking.id) {
+                        val documents by remember(booking.id, bookings) {
+                            bookings.attachments(booking.id)
+                        }.collectAsState(initial = emptyList())
+                        var openError by remember { mutableStateOf<String?>(null) }
+                        TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(TripSpacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                            ) {
+                                Text(booking.title, style = MaterialTheme.typography.titleMedium)
+                                Text(booking.startAtLocal?.substringAfter("T")?.take(5) ?: "시간 미정",
+                                    color = palette.textSecondary)
+                                TripSecondaryButton(
+                                    label = "예약 상세·편집",
+                                    onClick = { onBooking(booking.id) },
+                                    enabled = savingId == null
+                                )
+                                documents.forEach { document ->
+                                    TripSecondaryButton(
+                                        label = "파일 열기 · " + document.displayName,
+                                        onClick = { openError = openBookingFile(context, document) },
+                                        enabled = savingId == null
+                                    )
+                                }
+                                openError?.let { Text(it, color = palette.error) }
+                            }
                         }
                     }
                 }

@@ -278,6 +278,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 repository = tripRepository,
                                 onOpenSettings = { navController.navigate(TripDestinations.Settings) },
                                 onCreateTrip = { navController.navigate(TripDestinations.CreateTrip) },
+                                onToday = { id -> navController.navigate(TripDestinations.live(id)) },
                                 onOpenTrip = { id ->
                                     navController.navigate(TripDestinations.workspace(id))
                                 },
@@ -430,7 +431,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 schedules = itineraryRepository, journal = travelJournalRepository,
                                 bookings = bookingRepository,
                                 onBack = { navController.popBackStack() },
-                                onExpenses = { navController.navigate(TripDestinations.newExpense(id)) },
+                                onBooking = { booking -> navController.navigate(TripDestinations.editBooking(id, booking)) },
+                                onExpenses = { navController.navigate(TripDestinations.newExpense(id, quick = true)) },
                                 onMemories = { navController.navigate(TripDestinations.memories(id)) },
                                 onSchedule = { scheduleId ->
                                     navController.navigate(TripDestinations.editSchedule(id, scheduleId))
@@ -510,12 +512,16 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                         }
                         composable(
                             route = TripDestinations.NewExpenseRoute,
-                            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
+                            arguments = listOf(
+                                navArgument("tripId") { type = NavType.StringType },
+                                navArgument("quick") { type = NavType.BoolType; defaultValue = false }
+                            )
                         ) { entry ->
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
                             ExpenseFormScreen(
                                 tripId = tripId,
                                 itemId = null,
+                                quick = entry.arguments?.getBoolean("quick") == true,
                                 trips = tripRepository,
                                 repository = expenseRepository,
                                 places = placeRepository,

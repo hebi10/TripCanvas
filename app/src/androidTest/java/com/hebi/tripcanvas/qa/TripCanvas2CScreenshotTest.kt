@@ -374,7 +374,13 @@ class TripCanvas2CScreenshotTest {
             capture("02e-workspace-places-route")
             device.pressBack()
             awaitText("작업 도구")
-            awaitText("다음 일정")
+            if (today.isAfter(LocalDate.parse("2026-11-22"))) {
+                awaitText("정산 확인")
+                awaitText("기록 보기")
+                awaitText("리포트 보기")
+            } else {
+                awaitText("다음 일정")
+            }
             awaitText("사용 경비")
             awaitText("KRW 12,500")
             awaitText("준비물 완료")
@@ -898,7 +904,12 @@ class TripCanvas2CScreenshotTest {
                 if (imeVisible) device.pressBack()
             }
             awaitText("제주 주말 여행")
+            navigator.clickVisible(By.text("오늘 일정 바로가기"), "오늘 일정 바로가기", "오늘의 일정")
+            awaitText(today)
+            device.pressBack()
+            awaitText("제주 주말 여행")
             click("제주 주말 여행")
+            awaitText("오늘 보기")
             awaitText("작업 도구")
             navigator.clickVisible(By.desc("오늘의 여행 열기"), "오늘의 여행 열기", "오늘의 일정")
             awaitText(today)
@@ -906,6 +917,21 @@ class TripCanvas2CScreenshotTest {
             awaitText("방문 완료 0 / 1")
             awaitText("오늘 예정된 예약이 없습니다.")
             capture("24-p3-live-before-checkin")
+            val bookingId = runBlocking {
+                com.hebi.tripcanvas.data.BookingRepository(database.bookingDao(), database.tripDao()).save(
+                    "qa-trip", com.hebi.tripcanvas.data.BookingInput(
+                        title = "현지 숙소", startAtLocal = today + "T18:15", referenceNumber = "QA-HIDDEN-REF"
+                    )
+                )
+            }
+            awaitText("현지 숙소")
+            assertTrue("오늘 화면에 예약번호가 노출됐습니다.", !device.hasObject(By.text("QA-HIDDEN-REF")))
+            navigator.clickVisible(By.text("예약 상세·편집"), "예약 상세·편집", "예약 정보")
+            awaitText("현지 시각  18:15")
+            device.pressBack()
+            awaitText("오늘의 예약")
+            runBlocking { database.bookingDao().delete("qa-trip", bookingId) }
+            awaitText("오늘 예정된 예약이 없습니다.")
             awaitText("방문 메모 (선택)")
             enterVisibleText("방문 메모 (선택)", visitNote)
             awaitText("공항 도착")
@@ -920,7 +946,12 @@ class TripCanvas2CScreenshotTest {
             capture("25-p3-live-after-checkin")
             navigator.clickVisible(By.text("빠른 지출 등록"), "빠른 지출 등록", "지출 정보")
             awaitText("금액 *")
+            awaitText("일시·분류·영수증 등 상세 입력")
+            assertTrue("빠른 입력에 영수증 영역이 펼쳐져 있습니다.", !device.hasObject(By.text("영수증 OCR (선택)")))
             capture("j02-live-expense-action")
+            navigator.clickVisible(By.text("일시·분류·영수증 등 상세 입력"), "지출 상세 입력", "상세 입력 접기")
+            awaitText("영수증 OCR (선택)")
+            awaitText("지출 일시")
             device.pressBack()
             awaitText("방문 완료 1 / 1")
 
