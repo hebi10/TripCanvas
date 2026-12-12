@@ -116,6 +116,12 @@ class TripCanvas3AMapTest {
                         "태블릿 장소 목록이 지도 오른쪽에 표시되지 않았습니다.",
                         listHeader.visibleBounds.left >= mapBounds.right - 12
                     )
+                    device.findObject(By.text("이동 경로 비교"))?.let { heading ->
+                        assertTrue(
+                            "경로 비교가 지도 또는 장소 패널을 가립니다.",
+                            heading.visibleBounds.top >= maxOf(mapBounds.bottom, listHeader.visibleBounds.bottom)
+                        )
+                    }
                     capture("03a-tablet-two-pane-map-and-list")
                 }
                 click("2026-11-11")

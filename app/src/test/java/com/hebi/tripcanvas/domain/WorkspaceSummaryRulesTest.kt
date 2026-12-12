@@ -61,4 +61,17 @@ class WorkspaceSummaryRulesTest {
         ))
         assertNull(findNextItineraryItem(emptyList(), "Asia/Seoul"))
     }
+
+    @Test fun excludesVisitedAndKeepsTheCurrentMinuteAheadOfUntimedItems() {
+        val now = Instant.parse("2026-11-10T03:00:59.500Z")
+        val items = listOf(
+            schedule("free", "2026-11-10", null),
+            schedule("lunch", "2026-11-10", "12:00"),
+            schedule("done", "2026-11-10", "12:30"),
+            schedule("next day", "2026-11-11", "09:00")
+        )
+        assertEquals("lunch", findNextItineraryItem(items, "Asia/Seoul", now, setOf("done"))?.id)
+        assertEquals("free", findNextItineraryItem(items, "Asia/Seoul", now.plusSeconds(1), setOf("done"))?.id)
+        assertEquals("next day", findNextItineraryItem(items, "Asia/Seoul", now, setOf("free", "lunch", "done"))?.id)
+    }
 }

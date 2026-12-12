@@ -57,17 +57,19 @@ import kotlinx.coroutines.withContext
 fun TripMemoriesScreen(
     tripId: String,
     journal: TravelJournalRepository,
+    trips: com.hebi.tripcanvas.data.TripRepository,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val palette = TripDesign.palette
     val scope = rememberCoroutineScope()
+    val trip by remember(trips, tripId) { trips.observeTrip(tripId) }.collectAsState(initial = null)
     val visits by remember(tripId) { journal.visits(tripId) }.collectAsState(initial = emptyList())
     val moments by remember(tripId) { journal.moments(tripId) }.collectAsState(initial = emptyList())
-    var caption by remember(tripId) { mutableStateOf("") }
+    var caption by rememberSaveable(tripId) { mutableStateOf("") }
     var saving by remember(tripId) { mutableStateOf(false) }
-    var selectedVisit by remember(tripId) { mutableStateOf<String?>(null) }
-    var photoUri by remember(tripId) { mutableStateOf<String?>(null) }
+    var selectedVisit by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
+    var photoUri by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var error by remember(tripId) { mutableStateOf<String?>(null) }
     val mediaExport = remember(context) { TravelMediaExportService(context.applicationContext) }
     var exporting by remember { mutableStateOf(false) }
@@ -148,7 +150,12 @@ fun TripMemoriesScreen(
         }
     }
     TripPageFrame(title = "방문·사진 기록", onBack = onBack, contentSpacing = TripSpacing.md) {
-        TripSectionHeading(title = "방문 기록", supportingText = "${visits.size}건의 실제 방문")
+        val zone = trip?.let { ZoneId.of(it.timeZoneId) }
+        if (zone == null) {
+            Text("여행 시간대를 확인하는 중입니다.")
+            return@TripPageFrame
+        }
+        TripSectionHeading(title = "방문 기록", supportingText = "${visits.size}건의 실제 방문 · ${zone.id}")
         if (visits.isEmpty()) {
             TripEmptyState("방문 완료한 일정이 없습니다.", "사진은 방문과 연결하지 않고도 기록할 수 있습니다.")
         }
@@ -158,7 +165,7 @@ fun TripMemoriesScreen(
                     modifier = Modifier.padding(TripSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
-                    Text(visit.titleSnapshot + " · " + formatMomentTime(visit.visitAtUtcMillis),
+                    Text(visit.titleSnapshot + " · " + formatMomentTime(visit.visitAtUtcMillis, zone),
                         style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                     if (visit.note.isNotBlank()) {
                         Text(visit.note, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -243,7 +250,7 @@ fun TripMemoriesScreen(
                     modifier = Modifier.padding(TripSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
-                    Text(formatMomentTime(moment.createdAtUtcMillis), color = palette.textSecondary)
+                    Text(formatMomentTime(moment.createdAtUtcMillis, zone), color = palette.textSecondary)
                     Text(moment.caption.ifBlank { "사진 기록" }, style = MaterialTheme.typography.titleMedium)
                     Text(if (moment.visitId == null) "연결하지 않은 기록" else
                         visits.firstOrNull { it.id == moment.visitId }?.titleSnapshot ?: "연결 해제된 방문",
@@ -303,9 +310,9 @@ fun TripMemoriesScreen(
     }
 }
 
-internal fun formatMomentTime(timestamp: Long): String =
-    DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
-        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(timestamp))
+internal fun formatMomentTime(timestamp: Long, zone: ZoneId): String =
+    DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm", java.util.Locale.ROOT)
+        .withZone(zone).format(Instant.ofEpochMilli(timestamp))
 
 private sealed interface TravelPhotoPreview {
     data object Loading : TravelPhotoPreview
