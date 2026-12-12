@@ -49,4 +49,13 @@ class ExpenseRulesTest {
         assertEquals("2026-11-09T00:00:00", validateExpense(input(time = "00:00")).valid?.occurredAtLocal)
         assertEquals("2026-11-09T23:59:00", validateExpense(input(time = "23:59")).valid?.occurredAtLocal)
     }
+
+    @Test fun warnsOnlyWhenExistingAllocationIsAffected() {
+        val current = expense("one", "10", "USD").copy(payerParticipantId = "a")
+        fun needs(input: ExpenseInput) = current.requiresAllocationReset(requireNotNull(validateExpense(input).valid))
+        assertTrue(!needs(input("10.00").copy(note = "memo")))
+        assertTrue(needs(input("11")))
+        assertTrue(needs(input("10").copy(currencyCode = "EUR")))
+        assertTrue(!current.copy(payerParticipantId = null).requiresAllocationReset(requireNotNull(validateExpense(input("11")).valid)))
+    }
 }

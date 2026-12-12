@@ -55,6 +55,7 @@ import com.hebi.tripcanvas.domain.ExpenseCategory
 import com.hebi.tripcanvas.domain.ExpenseField
 import com.hebi.tripcanvas.domain.ExpenseInput
 import com.hebi.tripcanvas.domain.toInput
+import com.hebi.tripcanvas.domain.requiresAllocationReset
 import com.hebi.tripcanvas.domain.validateExpense
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.LocalDateTime
@@ -95,7 +96,8 @@ fun ExpenseFormScreen(
     repository: ExpenseRepository,
     places: PlaceRepository,
     onBack: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    onReallocate: (String) -> Unit = { onSaved() }
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
@@ -151,6 +153,26 @@ fun ExpenseFormScreen(
     var showDiscard by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var deleteFailed by remember { mutableStateOf(false) }
+
+    var pendingReset by remember(tripId, itemId) { mutableStateOf<Pair<ExpenseEntity, ExpenseInput>?>(null) }
+
+    fun saveExpense(submitted: ExpenseInput, approved: ExpenseEntity? = null) {
+        if (saving) return
+        saving = true
+        failed = false
+        scope.launch {
+            try {
+                val id = repository.save(tripId, submitted, itemId, resetApprovedFor = approved)
+                if (approved == null) onSaved() else onReallocate(id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failed = true
+            } finally {
+                saving = false
+            }
+        }
+    }
 
     val defaults = remember(trip?.id, trip?.timeZoneId, trip?.currencyCode) {
         trip?.let {
@@ -350,23 +372,12 @@ fun ExpenseFormScreen(
                     onClick = {
                         if (!saving) {
                             val validated = validateExpense(input)
-                            if (validated.errors.isNotEmpty()) {
-                                errors = validated.errors
-                            } else {
-                                saving = true
-                                failed = false
-                                scope.launch {
-                                    try {
-                                        repository.save(tripId, input, itemId)
-                                        onSaved()
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (error: Exception) {
-                                        failed = true
-                                    } finally {
-                                        saving = false
-                                    }
-                                }
+                            val next = validated.valid
+                            when {
+                                next == null -> errors = validated.errors
+                                original != null && original.requiresAllocationReset(next) ->
+                                    pendingReset = original to input
+                                else -> saveExpense(input)
                             }
                         }
                     }
@@ -381,6 +392,20 @@ fun ExpenseFormScreen(
                 }
             }
         }
+    }
+    pendingReset?.let { (source, submitted) ->
+        TripConfirmDialog(
+            title = "정산 정보 초기화",
+            message = "금액 또는 통화를 변경하면 이 지출의 결제자·환율·분담 내역이 초기화됩니다. 저장 후 환율과 분담을 다시 설정해 주세요.",
+            confirmLabel = "변경 후 재설정",
+            destructive = true,
+            enabled = !saving,
+            onConfirm = {
+                pendingReset = null
+                saveExpense(submitted, source)
+            },
+            onDismiss = { pendingReset = null }
+        )
     }
     receiptSuggestion?.let { suggestion ->
         AlertDialog(

@@ -27,7 +27,12 @@ class TripBackupService(
     private val checkpointStore: RestoreCheckpointStore = DeviceRestoreCheckpointStore(context.applicationContext)
 ) {
     suspend fun export(uri: Uri): TripBackupSnapshot = withContext(Dispatchers.IO) {
-        val snapshot = database.backupDao().snapshot()
+        // Redact only the plaintext export. Same-device checkpoints still need real links.
+        val source = database.backupDao().snapshot()
+        val snapshot = source.copy(moments = source.moments.map { moment ->
+            if (moment.photoUri == null) moment
+            else moment.copy(photoUri = null, caption = moment.caption.ifBlank { "사진 기록" })
+        })
         val bytes = encode(snapshot)
         try {
             write(uri, bytes)

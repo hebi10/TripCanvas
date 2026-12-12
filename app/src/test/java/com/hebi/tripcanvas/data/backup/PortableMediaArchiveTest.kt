@@ -77,4 +77,16 @@ class PortableMediaArchiveTest {
             wrong.fill('\u0000')
         }
     }
+
+    @Test fun preflightChecksSingleFileAndAggregateBoundaries() {
+        val mib = 1024 * 1024
+        val data = ByteArray(12 * mib)
+        fun measure(size: Int, remaining: Int) =
+            PortableMediaArchive.measureMedia(ByteArrayInputStream(data, 0, size), remaining) {}
+        assertEquals(10 * mib, measure(10 * mib, 20 * mib))
+        assertTrue(runCatching { measure(12 * mib, 20 * mib) }.isFailure)
+        assertTrue(runCatching { measure(8 * mib, 7 * mib) }.isFailure)
+        assertEquals(8 * mib, measure(8 * mib, 8 * mib))
+        assertTrue(runCatching { measure(0, 20 * mib) }.isFailure)
+    }
 }

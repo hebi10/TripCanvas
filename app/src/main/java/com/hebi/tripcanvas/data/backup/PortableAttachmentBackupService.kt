@@ -44,6 +44,55 @@ class PortableAttachmentBackupService(
         val photo: Boolean get() = bookingId == null
     }
 
+    private fun attachmentSources(
+        snapshot: com.hebi.tripcanvas.data.local.TripBackupSnapshot,
+        attachments: List<BookingAttachmentEntity>
+    ): List<Source> =
+        snapshot.moments.mapNotNull { moment ->
+            moment.photoUri?.let {
+                Source(uri = it, id = moment.id, displayName = moment.caption.take(60))
+            }
+        } + attachments.map { attachment ->
+            Source(attachment.uriString, attachment.id, attachment.bookingId,
+                attachment.displayName, attachment.mimeType, attachment.addedAtMillis)
+        }
+
+    // Validate the actual streams before the user creates a destination. Export checks them again.
+    suspend fun checkSources() = withContext(Dispatchers.IO) {
+        val sources = database.withTransaction {
+            val dao = database.backupDao()
+            attachmentSources(dao.snapshot(), dao.allBookingAttachments())
+        }
+        if (sources.isEmpty()) throw PortableAttachmentSourceException("백업할 원본이 없습니다. 데이터만 암호화를 이용하세요.")
+        if (sources.size > PortableMediaArchive.MAX_FILES) {
+            throw PortableAttachmentSourceException("전체 여행의 사진과 예약 첨부를 합쳐 100개까지 백업할 수 있습니다.")
+        }
+        val task = currentCoroutineContext()
+        val resolver = context.contentResolver
+        var remaining = PortableMediaArchive.MAX_MEDIA_BYTES
+        sources.forEachIndexed { index, source ->
+            task.ensureActive()
+            try {
+                val uri = Uri.parse(source.uri)
+                require(uri.scheme == "content" && uri.authority != null)
+                val type = requireNotNull(resolver.getType(uri)).lowercase(Locale.ROOT)
+                PortableMediaArchive.extension(type, source.photo)
+                if (!source.photo) require(type == source.mimeType?.lowercase(Locale.ROOT))
+                remaining -= requireNotNull(resolver.openInputStream(uri)).use { stream ->
+                    PortableMediaArchive.measureMedia(stream, remaining) { task.ensureActive() }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val kind = if (source.photo) "사진" else "예약 첨부"
+                val name = source.displayName?.take(60)?.takeIf { it.isNotBlank() } ?: "파일"
+                throw PortableAttachmentSourceException(
+                    "${index + 1}번째 $kind ‘$name’을 확인해 주세요. 파일당 10MiB, 전체 20MiB까지입니다. 원본 크기와 접근 권한, 형식을 확인해 주세요."
+                )
+            }
+        }
+    }
+
     suspend fun export(destination: Uri, password: CharArray): PortableAttachmentExportResult =
         withContext(Dispatchers.IO) {
             require(EncryptedTripBackup.validPassword(password))
@@ -54,14 +103,7 @@ class PortableAttachmentBackupService(
                 dao.snapshot() to dao.allBookingAttachments()
             }
             RestoreCheckpointCodec.validate(RestoreCheckpoint("portable", System.currentTimeMillis(), snapshot, attachments))
-            val sources = snapshot.moments.mapNotNull { moment ->
-                moment.photoUri?.let {
-                    Source(uri = it, id = moment.id, displayName = moment.caption.take(60))
-                }
-            } + attachments.map { attachment ->
-                Source(attachment.uriString, attachment.id, attachment.bookingId,
-                    attachment.displayName, attachment.mimeType, attachment.addedAtMillis)
-            }
+            val sources = attachmentSources(snapshot, attachments)
             require(sources.size in 1..PortableMediaArchive.MAX_FILES) {
                 "첨부 파일은 1~100개까지 백업할 수 있습니다."
             }

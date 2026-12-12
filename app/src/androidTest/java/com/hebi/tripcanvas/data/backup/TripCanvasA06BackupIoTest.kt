@@ -118,6 +118,37 @@ class TripCanvasA06BackupIoTest {
     }
 
     @Test
+    fun plainExportRedactsPhotoLinksAndPreservesRelinkableRecords() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        val file = createTestDocument()
+        try {
+            val uri = "content://qa-a06.invalid/private/original.jpg"
+            val original = completeSnapshot().copy(moments = listOf(
+                TravelMomentEntity("a", "a06-trip", null, uri, "", 1000L),
+                TravelMomentEntity("b", "a06-trip", null, uri, "원본 메모", 2000L)
+            ))
+            db.backupDao().replaceAll(original)
+            val service = TripBackupService(context, db, TestCheckpointStore())
+            val exported = service.export(file)
+            assertTrue(db.backupDao().snapshot().moments.all { it.photoUri == uri })
+            assertTrue(exported.moments.all { it.photoUri == null })
+            val raw = context.contentResolver.openInputStream(file)!!.use { it.bufferedReader().readText() }
+            assertFalse(raw.contains("qa-a06.invalid"))
+            val preview = service.preview(file)
+            assertEquals(exported, preview)
+            assertEquals("사진 기록", preview.moments.single { it.id == "a" }.caption)
+            assertEquals("원본 메모", preview.moments.single { it.id == "b" }.caption)
+            service.restore(preview)
+            assertEquals(0, db.travelJournalDao().replaceMomentPhoto("wrong", "a", uri))
+            assertEquals(1, db.travelJournalDao().replaceMomentPhoto("a06-trip", "a", uri))
+            assertEquals(uri, db.backupDao().snapshot().moments.single { it.id == "a" }.photoUri)
+        } finally {
+            context.contentResolver.delete(file, null, null)
+            db.close()
+        }
+    }
+
+    @Test
     fun corruptedContentUriPreviewDoesNotAlterExistingRoomData() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
         val uri = createTestDocument()
@@ -324,6 +355,7 @@ class TripCanvasA06BackupIoTest {
             }
             val links = db.backupDao().allBookingAttachments()
             val service = PortableAttachmentBackupService(context, db)
+            service.checkSources()
             val exported = service.export(output, password)
             assertEquals(2, exported.files)
             assertEquals(png.size + pdfBytes.size, exported.originalBytes)

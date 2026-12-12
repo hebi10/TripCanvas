@@ -60,14 +60,13 @@ object TravelMediaArchivePolicy {
 class PhotoArchiveSourceException(message: String) : IOException(message)
 
 class TravelMediaExportService(private val context: Context) {
-    suspend fun validatePhoto(uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun validatePhoto(uri: Uri): Long = withContext(Dispatchers.IO) {
         val task = currentCoroutineContext()
         withPhotoStream(uri, "선택한 사진") { _, stream ->
             TravelMediaArchivePolicy.readPhoto(stream, TravelMediaArchivePolicy.MAX_PHOTO_BYTES) { _, _ ->
                 task.ensureActive()
             }
         }
-        Unit
     }
 
     suspend fun export(

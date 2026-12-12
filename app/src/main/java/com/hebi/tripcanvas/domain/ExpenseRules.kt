@@ -70,6 +70,12 @@ fun validateExpense(input: ExpenseInput): ExpenseValidation {
     )
 }
 
+internal fun ExpenseEntity.changesMoney(next: ValidExpense): Boolean =
+    currencyCode != next.currencyCode || BigDecimal(amountDecimal).compareTo(BigDecimal(next.amountDecimal)) != 0
+
+internal fun ExpenseEntity.requiresAllocationReset(next: ValidExpense): Boolean =
+    changesMoney(next) && (payerParticipantId != null || rateToBaseDecimal != null || baseCurrencyCode != null)
+
 fun ExpenseEntity.toInput(): ExpenseInput {
     val local = LocalDateTime.parse(occurredAtLocal)
     return ExpenseInput(

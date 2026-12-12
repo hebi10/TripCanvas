@@ -539,7 +539,12 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 repository = expenseRepository,
                                 places = placeRepository,
                                 onBack = { navController.popBackStack() },
-                                onSaved = { navController.popBackStack() }
+                                onSaved = { navController.popBackStack() },
+                                onReallocate = { id ->
+                                    navController.navigate(TripDestinations.expenseSplit(tripId, id)) {
+                                        popUpTo(TripDestinations.EditExpenseRoute) { inclusive = true }
+                                    }
+                                }
                             )
                         }
                         composable(
