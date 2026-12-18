@@ -242,6 +242,7 @@ fun BookingFormScreen(
             )
             TripTextField(
                 value = input.title,
+                enabled = !saving,
                 onValueChange = { input = input.copy(title = it); error = null },
                 label = "예약명 *",
                 modifier = Modifier.focusRequester(titleFocus),
@@ -257,6 +258,7 @@ fun BookingFormScreen(
                     TripChoiceChip(
                         label = type.label,
                         selected = input.type == type,
+                        enabled = !saving,
                         onClick = { input = input.copy(type = type) }
                     )
                 }
@@ -273,6 +275,7 @@ fun BookingFormScreen(
             ) {
                 TripDateField(
                     label = "예약 날짜",
+                    enabled = !saving,
                     date = local?.toLocalDate()?.toString() ?: "선택",
                     error = null,
                     buttonModifier = if (local == null) Modifier.fillMaxWidth() else Modifier,
@@ -287,9 +290,10 @@ fun BookingFormScreen(
                 if (local != null) {
                     TripSecondaryButton(
                         label = "현지 시각  " + input.startAtLocal.substringAfter("T").take(5),
+                        enabled = !saving,
                         onClick = { datePendingTime = local.toLocalDate().toString() }
                     )
-                    androidx.compose.material3.TextButton(onClick = {
+                    androidx.compose.material3.TextButton(enabled = !saving, onClick = {
                         input = input.copy(startAtLocal = "")
                         error = null
                     }) { Text("예약 일시 지우기", color = palette.textPrimary) }
@@ -317,6 +321,7 @@ fun BookingFormScreen(
             TripSectionHeading(title = "확인번호·메모")
             TripTextField(
                 value = input.referenceNumber,
+                enabled = !saving,
                 onValueChange = { input = input.copy(referenceNumber = it); error = null },
                 label = "예약 확인번호",
                 modifier = Modifier.focusRequester(referenceFocus),
@@ -331,6 +336,7 @@ fun BookingFormScreen(
             )
             TripSecondaryButton(
                 label = if (showReference) "확인번호 숨기기" else "확인번호 보기",
+                enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { showReference = !showReference }
             )
@@ -341,6 +347,7 @@ fun BookingFormScreen(
             )
             TripTextField(
                 value = input.note,
+                enabled = !saving,
                 onValueChange = { input = input.copy(note = it); error = null },
                 label = "메모",
                 singleLine = false,
@@ -401,6 +408,7 @@ fun BookingFormScreen(
                             ) {
                                 TripSecondaryButton(
                                     label = "파일 열기",
+                                    enabled = !saving,
                                     onClick = {
                                         error = openBookingFile(context, document)
                                     }

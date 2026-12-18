@@ -22,13 +22,20 @@ internal const val YEARLY_PLAN_ID = "yearly"
 
 data class AdFreePlan(val basePlanId: String, val price: String)
 
+enum class PurchaseStatus { Idle, Opening, Pending, Acknowledging, Cancelled }
+
 data class AdFreeBillingState(
     val connected: Boolean = false,
     val resolved: Boolean = false,
     val adFree: Boolean = false,
     val plans: List<AdFreePlan> = emptyList(),
-    val message: String? = null
-)
+    val message: String? = null,
+    val purchaseStatus: PurchaseStatus = PurchaseStatus.Idle,
+    val plansLoading: Boolean = false
+) {
+    val canPurchase: Boolean get() = connected && resolved && !adFree && !plansLoading &&
+        (purchaseStatus == PurchaseStatus.Idle || purchaseStatus == PurchaseStatus.Cancelled)
+}
 
 class TripBillingManager(context: Context) : PurchasesUpdatedListener {
     private val mutableState = MutableStateFlow(AdFreeBillingState())
@@ -78,6 +85,7 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
             return
         }
         mutableState.value = mutableState.value.copy(resolved = false, message = null)
+        mutableState.value = mutableState.value.copy(plansLoading = true)
         client.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder()
                 .setProductType(BillingClient.ProductType.SUBS)
@@ -104,7 +112,7 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
             )).build()
         client.queryProductDetailsAsync(params) { result, response ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                mutableState.value = mutableState.value.copy(plans = emptyList())
+                mutableState.value = mutableState.value.copy(plans = emptyList(), plansLoading = false)
                 return@queryProductDetailsAsync
             }
             productDetails = response.productDetailsList.firstOrNull {
@@ -117,7 +125,7 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
                     price?.let { AdFreePlan(offer.basePlanId, it) }
                 }
                 .sortedBy { if (it.basePlanId == MONTHLY_PLAN_ID) 0 else 1 }
-            mutableState.value = mutableState.value.copy(plans = plans)
+            mutableState.value = mutableState.value.copy(plans = plans, plansLoading = false)
         }
     }
 
@@ -126,15 +134,20 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
             AD_FREE_PRODUCT_ID in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED
         }
         if (owned.isEmpty()) {
+            val pending = purchases.any {
+                AD_FREE_PRODUCT_ID in it.products && it.purchaseState == Purchase.PurchaseState.PENDING
+            }
             mutableState.value = mutableState.value.copy(
-                resolved = true, adFree = false, message = null
+                resolved = true, adFree = false, message = null,
+                purchaseStatus = if (pending) PurchaseStatus.Pending else PurchaseStatus.Idle
             )
             return
         }
         val acknowledged = owned.any { it.isAcknowledged }
         mutableState.value = mutableState.value.copy(
             resolved = true, adFree = acknowledged,
-            message = if (acknowledged) null else "결제 승인 확인 중입니다."
+            purchaseStatus = if (acknowledged) PurchaseStatus.Idle else PurchaseStatus.Acknowledging,
+            message = null
         )
         owned.filterNot { it.isAcknowledged }.forEach { purchase ->
             client.acknowledgePurchase(
@@ -155,7 +168,7 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
 
     fun purchase(activity: Activity, basePlanId: String) {
         val current = state.value
-        if (!client.isReady || !current.connected || !current.resolved || current.adFree ||
+        if (!client.isReady || !current.canPurchase ||
             current.plans.none { it.basePlanId == basePlanId }) return
         val detail = productDetails ?: return
         val offer = detail.subscriptionOfferDetails.orEmpty().firstOrNull {
@@ -168,10 +181,11 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
                     .setOfferToken(offer.offerToken)
                     .build()
             )).build()
+        mutableState.value = current.copy(purchaseStatus = PurchaseStatus.Opening, message = null)
         val result = client.launchBillingFlow(activity, params)
         if (result.responseCode != BillingClient.BillingResponseCode.OK) {
             mutableState.value = mutableState.value.copy(
-                message = "Google Play 결제 화면을 열지 못했습니다."
+                purchaseStatus = PurchaseStatus.Idle, message = "Google Play 결제 화면을 열지 못했습니다."
             )
         }
     }
@@ -179,8 +193,11 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
     override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> refresh()
-            BillingClient.BillingResponseCode.USER_CANCELED -> Unit
+            BillingClient.BillingResponseCode.USER_CANCELED -> mutableState.value = mutableState.value.copy(
+                purchaseStatus = PurchaseStatus.Cancelled, message = null
+            )
             else -> mutableState.value = mutableState.value.copy(
+                resolved = false, purchaseStatus = PurchaseStatus.Idle,
                 message = "결제 처리가 완료되지 않았습니다. 구매 내역을 다시 확인해 주세요."
             )
         }

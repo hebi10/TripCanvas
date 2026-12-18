@@ -1,6 +1,8 @@
 package com.hebi.tripcanvas.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -137,7 +139,10 @@ fun TripConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { Text(message, style = MaterialTheme.typography.bodyLarge) },
+        text = {
+            Text(message, modifier = Modifier.verticalScroll(rememberScrollState()),
+                style = MaterialTheme.typography.bodyLarge)
+        },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
