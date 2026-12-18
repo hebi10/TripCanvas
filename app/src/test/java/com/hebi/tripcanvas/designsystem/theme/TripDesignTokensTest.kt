@@ -1,7 +1,9 @@
 package com.hebi.tripcanvas.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import org.junit.Assert.assertEquals
@@ -9,13 +11,29 @@ import org.junit.Test
 
 class TripDesignTokensTest {
     @Test
-    fun lightAndDarkPalettesUseApprovedNeutralOutlines() {
-        assertEquals(Color(0xFFD2D2D2), LightTripPalette.outline)
-        assertEquals(Color(0xFF555555), DarkTripPalette.outline)
-        assertEquals(Color(0xFFFFFFFF), LightTripPalette.background)
-        assertEquals(Color(0xFF111111), DarkTripPalette.background)
-        assertEquals(Color(0xFF1F1F1F), LightTripPalette.primaryAction)
-        assertEquals(Color(0xFFEFEFEF), DarkTripPalette.primaryAction)
+    fun travelPalettesKeepActionsDistinctAndReadable() {
+        assertEquals(Color(0xFFD9E2E8), LightTripPalette.outline)
+        assertEquals(Color(0xFF3B4652), DarkTripPalette.outline)
+        assertEquals(Color(0xFFF7F8FA), LightTripPalette.background)
+        assertEquals(Color(0xFF0F1115), DarkTripPalette.background)
+        assertEquals(Color(0xFF0F766E), LightTripPalette.primaryAction)
+        assertEquals(Color(0xFF2DD4BF), DarkTripPalette.primaryAction)
+        assertEquals(Color.White, LightTripPalette.onPrimaryAction)
+        assertEquals(Color(0xFF0F1115), DarkTripPalette.onPrimaryAction)
+        for (palette in listOf(LightTripPalette, DarkTripPalette)) {
+            for (surface in listOf(palette.surface, palette.background, palette.surfaceSubtle)) {
+                assertReadable(palette.textPrimary, surface)
+                assertReadable(palette.textSecondary, surface)
+            }
+            assertReadable(palette.primaryAction, palette.primaryTint)
+            assertReadable(palette.onPrimaryAction, palette.primaryAction)
+        }
+    }
+
+    private fun assertReadable(foreground: Color, background: Color) {
+        val bright = maxOf(foreground.luminance(), background.luminance())
+        val dark = minOf(foreground.luminance(), background.luminance())
+        assertTrue((bright + .05f) / (dark + .05f) >= 4.5f)
     }
 
     @Test

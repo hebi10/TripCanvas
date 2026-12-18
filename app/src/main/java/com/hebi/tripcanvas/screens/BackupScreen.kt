@@ -26,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -751,7 +750,7 @@ private fun BackupPasswordDialog(
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         containerColor = palette.surface,
         title = { Text(if (exporting) "암호화 백업 비밀번호 설정" else "암호화 백업 비밀번호 입력") },
         text = {

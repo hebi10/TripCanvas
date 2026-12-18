@@ -6,78 +6,29 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-internal val TripTypography = Typography(
-    displayLarge = TextStyle(
+private fun tripText(size: Int, line: Int, weight: FontWeight = FontWeight.Medium) =
+    TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 40.sp,
-        lineHeight = 48.sp,
-        letterSpacing = (-1).sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 30.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 18.sp,
-        lineHeight = 26.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 24.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 22.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 20.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 18.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 18.sp
+        fontWeight = weight,
+        fontSize = size.sp,
+        lineHeight = line.sp,
+        fontFeatureSettings = "tnum"
     )
+
+internal val TripTypography = Typography(
+    displayLarge = tripText(32, 40, FontWeight.Bold),
+    displayMedium = tripText(30, 38, FontWeight.Bold),
+    displaySmall = tripText(28, 36, FontWeight.Bold),
+    headlineLarge = tripText(28, 36, FontWeight.Bold),
+    headlineMedium = tripText(28, 36, FontWeight.Bold),
+    headlineSmall = tripText(24, 32, FontWeight.Bold),
+    titleLarge = tripText(20, 28, FontWeight.Bold),
+    titleMedium = tripText(18, 26, FontWeight.Bold),
+    titleSmall = tripText(16, 24, FontWeight.Bold),
+    bodyLarge = tripText(16, 24),
+    bodyMedium = tripText(14, 20, FontWeight.Normal),
+    bodySmall = tripText(13, 20, FontWeight.Normal),
+    labelLarge = tripText(15, 22, FontWeight.Bold),
+    labelMedium = tripText(13, 18, FontWeight.Bold),
+    labelSmall = tripText(12, 18)
 )

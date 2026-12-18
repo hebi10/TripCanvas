@@ -442,7 +442,7 @@ private fun BookingTimePicker(
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(date + " 현지 시각") },
-        shape = androidx.compose.ui.graphics.RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         text = { androidx.compose.material3.TimeInput(state = state) },
         confirmButton = {
             androidx.compose.material3.TextButton(

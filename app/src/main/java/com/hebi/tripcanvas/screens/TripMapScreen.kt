@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -335,7 +334,7 @@ private fun TripMapPlacesPane(
             val linked = dateItems.filter { it.placeId == place.id }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RectangleShape,
+                shape = MaterialTheme.shapes.medium,
                 color = p.surface,
                 border = BorderStroke(
                     if (selectedId == place.id) 2.dp else 1.dp,

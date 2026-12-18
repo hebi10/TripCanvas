@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.style.TextOverflow
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.PlaceRepository
@@ -399,7 +398,7 @@ fun ExpenseListScreen(
                     Text("취소", color = p.textSecondary)
                 }
             },
-            shape = RectangleShape,
+            shape = MaterialTheme.shapes.medium,
             containerColor = p.surface
         )
     }

@@ -38,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -63,6 +62,7 @@ import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.domain.budgetUsageProgress
 import com.hebi.tripcanvas.domain.checklistCompletionFraction
+import com.hebi.tripcanvas.domain.checklistCompletionPercent
 import androidx.compose.ui.platform.LocalDensity
 import java.time.LocalDate
 import java.time.ZoneId
@@ -441,7 +441,7 @@ private fun WorkspaceOverview(
     val checklistDetail = when {
         isPreview -> "실제 준비물 상태를 표시합니다."
         checklist.isEmpty() -> "준비물 미등록"
-        else -> (completed * 100 / checklist.size).toString() + "% 준비 완료"
+        else -> checklistCompletionPercent(completed, checklist.size).toString() + "% 준비 완료"
     }
     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
         Text(
@@ -707,7 +707,7 @@ private fun WorkspaceToolCard(
         modifier = modifier
             .heightIn(min = TripSizes.minimumTouchTarget)
             .semantics { contentDescription = tool.actionLabel },
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         color = p.surface,
         border = BorderStroke(1.dp, p.outline),
         tonalElevation = 0.dp,

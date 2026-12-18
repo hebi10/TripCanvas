@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,7 +22,7 @@ fun TripSurfacePanel(
     val p = TripDesign.palette
     Surface(
         modifier = modifier,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         color = p.surface,
         border = BorderStroke(1.dp, p.outline),
         tonalElevation = 0.dp,
@@ -40,7 +39,7 @@ fun TripSectionHeading(
 ) {
     val p = TripDesign.palette
     Column(modifier = modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(TripSpacing.xxs)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
         if (supportingText != null) {
             Text(supportingText, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
         }

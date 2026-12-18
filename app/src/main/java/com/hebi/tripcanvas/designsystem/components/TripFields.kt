@@ -2,7 +2,6 @@ package com.hebi.tripcanvas.designsystem.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,15 +42,19 @@ fun TripTextField(
         singleLine = singleLine,
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.small,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = p.textPrimary,
-            unfocusedBorderColor = p.outline,
+            focusedContainerColor = p.surface,
+            unfocusedContainerColor = p.surface,
+            focusedPlaceholderColor = p.textSecondary,
+            unfocusedPlaceholderColor = p.textSecondary,
+            focusedBorderColor = p.primaryAction,
+            unfocusedBorderColor = p.fieldOutline,
             errorBorderColor = p.error,
-            focusedLabelColor = p.textPrimary,
+            focusedLabelColor = p.primaryAction,
             unfocusedLabelColor = p.textSecondary,
             errorLabelColor = p.error,
-            cursorColor = p.textPrimary
+            cursorColor = p.primaryAction
         )
     )
 }

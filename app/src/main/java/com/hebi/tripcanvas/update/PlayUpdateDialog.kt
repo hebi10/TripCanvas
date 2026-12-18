@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.graphics.RectangleShape
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 
 internal val LocalPlayUpdates = staticCompositionLocalOf<PlayUpdates?> { null }
@@ -98,7 +97,7 @@ internal fun PlayUpdateDialog(canInterrupt: () -> Boolean) {
                 Text("나중에", color = TripDesign.palette.textSecondary)
             }
         },
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         containerColor = TripDesign.palette.surface,
     )
 }

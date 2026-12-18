@@ -33,7 +33,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
@@ -436,7 +435,7 @@ fun ExpenseFormScreen(
         AlertDialog(
             onDismissRequest = { receiptSuggestion = null },
             title = { Text("영수증 인식 후보 확인") },
-            shape = RectangleShape,
+            shape = MaterialTheme.shapes.medium,
             containerColor = p.surface,
             text = {
                 Column(

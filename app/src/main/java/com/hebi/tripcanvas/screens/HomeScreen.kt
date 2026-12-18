@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,8 +50,8 @@ import com.hebi.tripcanvas.domain.calculateExpenseTotals
 import com.hebi.tripcanvas.domain.displayMoney
 import com.hebi.tripcanvas.domain.budgetUsageProgress
 import com.hebi.tripcanvas.domain.checklistCompletionFraction
+import com.hebi.tripcanvas.domain.checklistCompletionPercent
 import java.math.BigDecimal
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.combine
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
@@ -288,7 +287,7 @@ private fun TripListCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpen,
         color = p.surface,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, p.outline)
     ) {
         Column(
@@ -415,7 +414,7 @@ private fun HomeTripMetrics(summary: HomeTripSummary, currency: String, compact:
             if (!compact && summary.total > 0) {
                 TripProgressIndicator(checklistCompletionFraction(summary.completed, summary.total),
                     "준비 완료 " + summary.completed + " / " + summary.total)
-                Text((summary.completed * 100.0 / summary.total).roundToInt().toString() + "%",
+                Text(checklistCompletionPercent(summary.completed, summary.total).toString() + "%",
                     style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
             }
         }

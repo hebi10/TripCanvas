@@ -6,6 +6,10 @@ import java.math.RoundingMode
 internal fun checklistCompletionFraction(completed: Int, total: Int): Float =
     if (total <= 0) 0f else completed.coerceIn(0, total).toFloat() / total
 
+/** A missing list has no percentage. Bars still use the unrounded fraction. */
+internal fun checklistCompletionPercent(completed: Int, total: Int): Int? =
+    if (total <= 0) null else ((completed.coerceIn(0, total) * 100L + total / 2) / total).toInt()
+
 internal data class BudgetUsageProgress(
     val fraction: Float,
     val percentage: String,

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -112,7 +111,7 @@ fun TripOfflineNotice(
     Surface(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = p.surfaceSubtle,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, p.outline)
     ) {
         Text(
@@ -157,7 +156,7 @@ fun TripConfirmDialog(
                 Text("취소", color = p.textSecondary)
             }
         },
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.large,
         containerColor = p.surface
     )
 }

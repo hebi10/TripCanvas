@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.RectangleShape
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
@@ -85,7 +84,7 @@ fun TripDeleteDialog(
                 Text("취소", color = p.textSecondary)
             }
         },
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         containerColor = p.surface
     )
 }

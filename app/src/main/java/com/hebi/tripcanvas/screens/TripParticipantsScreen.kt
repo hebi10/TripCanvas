@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.hebi.tripcanvas.data.TripFinanceRepository
@@ -184,7 +183,7 @@ fun TripParticipantsScreen(
                     Text("취소", color = palette.textSecondary)
                 }
             },
-            shape = RectangleShape,
+            shape = MaterialTheme.shapes.medium,
             containerColor = palette.surface
         )
     }
@@ -245,7 +244,7 @@ private fun TripSharingReviewDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("닫기", color = palette.primaryAction) } },
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         containerColor = palette.surface
     )
 }

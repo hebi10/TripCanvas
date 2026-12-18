@@ -30,7 +30,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +55,7 @@ import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.checklistCompletionFraction
+import com.hebi.tripcanvas.domain.checklistCompletionPercent
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -148,7 +148,7 @@ fun ChecklistScreen(
                 TripSectionHeading(
                     title = "준비 완료 " + completed + " / " + total,
                     supportingText = if (total == 0) "여행에 필요한 준비물을 추가해 보세요."
-                        else "남은 준비물 ${total - completed}개 · 완료율 ${completed * 100 / total}%"
+                        else "남은 준비물 ${total - completed}개 · 완료율 ${checklistCompletionPercent(completed, total)}%"
                 )
                 if (total > 0) {
                     TripProgressIndicator(
@@ -263,7 +263,7 @@ fun ChecklistScreen(
                     Text("취소", color = p.textSecondary)
                 }
             },
-            shape = RectangleShape,
+            shape = MaterialTheme.shapes.medium,
             containerColor = p.surface
         )
     }
