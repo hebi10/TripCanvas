@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +63,9 @@ import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
+import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripTextField
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
@@ -167,6 +172,7 @@ private fun WallpaperEditor(
     var imageTitles by rememberSaveable(trip.id, date) { mutableStateOf(Bundle()) }
     var selectedPhrases by rememberSaveable(trip.id) { mutableStateOf(arrayListOf<String>()) }
     var manualPhrases by rememberSaveable(trip.id) { mutableStateOf(Bundle()) }
+    val phraseDraft = rememberSaveableStateHolder()
     val suggested = remember(trip.country, trip.city) { WallpaperPhrases.suggest(trip.country, trip.city) }
     var languageName by rememberSaveable(trip.id) { mutableStateOf(suggested?.name.orEmpty()) }
     val language = WallpaperLanguage.entries.find { it.name == languageName }
@@ -238,6 +244,7 @@ private fun WallpaperEditor(
     TripPageFrame(
         title = "배경화면 만들기",
         onBack = onBack,
+        contentSpacing = TripSpacing.sm,
         bottomAction = {
             val outcome = when (exporter.state.takeIf { it.spec == spec }?.status) {
                 WallpaperExportStatus.Saved -> true
@@ -280,13 +287,16 @@ private fun WallpaperEditor(
             )
         }
     ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-            TripChoiceChip("여행 일정", selected = !phrasesMode, onClick = { phrasesMode = false })
-            TripChoiceChip("여행지 문장", selected = phrasesMode, onClick = { phrasesMode = true })
-        }
+        TripViewSwitch(
+            firstLabel = "여행 일정",
+            secondLabel = "여행지 문장",
+            secondSelected = phrasesMode,
+            onFirst = { phrasesMode = false },
+            onSecond = { phrasesMode = true }
+        )
         if (phrasesMode) {
-            TripSectionHeading("여행지 언어", "문장을 고르거나 직접 입력해 주세요.")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+            TripSectionHeading("여행지 언어", "최대 ${PhraseLimit}개까지 문장을 고르거나 직접 입력하세요.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
                 for (option in WallpaperLanguage.entries) {
                     TripChoiceChip(option.label, language == option, onClick = {
                         if (option != language) {
@@ -296,33 +306,40 @@ private fun WallpaperEditor(
                     })
                 }
             }
-            Column {
-                pack.forEach { phrase ->
-                    val checked = phrase.id in selectedPhrases
-                    WallpaperCheck(
-                        label = phrase.text,
-                        detail = phrase.meaning,
-                        checked = checked,
-                        enabled = checked || selectedPhrases.size < PhraseLimit,
-                        onCheckedChange = { selectedPhrases = selectedPhrases.toggle(phrase.id, it, PhraseLimit) }
-                    )
+            if (pack.isNotEmpty()) {
+                TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        pack.forEachIndexed { index, phrase ->
+                            if (index > 0) TripDivider()
+                            val checked = phrase.id in selectedPhrases
+                            WallpaperCheck(
+                                label = phrase.text,
+                                detail = phrase.meaning,
+                                checked = checked,
+                                enabled = checked || selectedPhrases.size < PhraseLimit,
+                                onCheckedChange = { selectedPhrases = selectedPhrases.toggle(phrase.id, it, PhraseLimit) }
+                            )
+                        }
+                    }
                 }
             }
-            ManualPhraseEntry(
-                canAdd = selectedPhrases.size < PhraseLimit,
-                onAdd = { text, meaning ->
-                    if (selectedPhrases.size >= PhraseLimit) return@ManualPhraseEntry
-                    val id = UUID.randomUUID().toString()
-                    manualPhrases = Bundle(manualPhrases).apply { putStringArray(id, arrayOf(text, meaning)) }
-                    selectedPhrases = ArrayList(selectedPhrases + id)
-                }
-            )
+            phraseDraft.SaveableStateProvider(trip.id) {
+                ManualPhraseEntry(
+                    canAdd = selectedPhrases.size < PhraseLimit,
+                    onAdd = { text, meaning ->
+                        if (selectedPhrases.size >= PhraseLimit) return@ManualPhraseEntry
+                        val id = UUID.randomUUID().toString()
+                        manualPhrases = Bundle(manualPhrases).apply { putStringArray(id, arrayOf(text, meaning)) }
+                        selectedPhrases = ArrayList(selectedPhrases + id)
+                    }
+                )
+            }
             if (orderedPhrases.isNotEmpty()) {
                 TripSectionHeading("문장 순서", "선택한 문장 ${orderedPhrases.size}/${PhraseLimit}개")
                 orderedPhrases.forEachIndexed { index, phrase ->
                     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                        Text(phrase.text, style = MaterialTheme.typography.titleMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                        Text("${index + 1}. " + phrase.text, style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
                             TripSecondaryButton("위로", onClick = {
                                 selectedPhrases = selectedPhrases.move(phrase.id, -1)
                             }, enabled = index > 0)
@@ -336,7 +353,9 @@ private fun WallpaperEditor(
                         }
                     }
                 }
-                WallpaperCheck("한국어 뜻 표시", checked = showMeaning, onCheckedChange = { showMeaning = it })
+                TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                    WallpaperCheck("한국어 뜻 표시", checked = showMeaning, onCheckedChange = { showMeaning = it })
+                }
             }
         } else {
             TripDateField(
@@ -367,31 +386,38 @@ private fun WallpaperEditor(
                         "담을 일정",
                         "선택 ${lines.size}/${ScheduleLimit}개 · 이미지에 담지 않은 일정 ${items.size - lines.size}개"
                     )
-                    Column {
-                        items.forEach { item ->
-                            val checked = item.id in selectedItems
-                            WallpaperCheck(
-                                label = item.title,
-                                detail = wallpaperTime(item),
-                                checked = checked,
-                                enabled = checked || lines.size < ScheduleLimit,
-                                onCheckedChange = {
-                                    selectedItems = ArrayList(selectedItems.filter(itemIds::contains))
-                                        .toggle(item.id, it, ScheduleLimit)
-                                }
-                            )
-                            if (checked) {
-                                TripTextField(
-                                    value = imageTitles.getString(item.id) ?: item.title,
-                                    onValueChange = { text ->
-                                        if (text.length <= InputLimit) {
-                                            imageTitles = Bundle(imageTitles).apply { putString(item.id, text) }
-                                        }
-                                    },
-                                    label = "이미지에 표시할 일정 제목",
-                                    supportingText = "이 이미지에만 적용됩니다.",
-                                    singleLine = false
+                    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                        Column {
+                            items.forEachIndexed { index, item ->
+                                if (index > 0) TripDivider()
+                                val checked = item.id in selectedItems
+                                WallpaperCheck(
+                                    label = item.title,
+                                    detail = wallpaperTime(item),
+                                    checked = checked,
+                                    enabled = checked || lines.size < ScheduleLimit,
+                                    onCheckedChange = {
+                                        selectedItems = ArrayList(selectedItems.filter(itemIds::contains))
+                                            .toggle(item.id, it, ScheduleLimit)
+                                    }
                                 )
+                                if (checked) {
+                                    TripTextField(
+                                        value = imageTitles.getString(item.id) ?: item.title,
+                                        onValueChange = { text ->
+                                            if (text.length <= InputLimit) {
+                                                imageTitles = Bundle(imageTitles).apply { putString(item.id, text) }
+                                            }
+                                        },
+                                        label = "이미지에 표시할 일정 제목",
+                                        modifier = Modifier.padding(TripSpacing.sm),
+                                        isError = imageTitles.getString(item.id)?.isBlank() == true,
+                                        supportingText = if (imageTitles.getString(item.id)?.isBlank() == true) {
+                                            "표시할 제목을 입력하세요."
+                                        } else "원래 일정의 제목은 바뀌지 않습니다.",
+                                        singleLine = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -399,13 +425,18 @@ private fun WallpaperEditor(
             }
         }
         TripDivider()
-        TripSectionHeading("잠금화면 미리보기", "1080 × 2400 PNG")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+        TripSectionHeading("잠금화면 미리보기", "1080 × 2400 PNG · 저장 후 기기에서 직접 설정하세요.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
             TripChoiceChip("밝은 배경", selected = !dark, onClick = { dark = false })
             TripChoiceChip("어두운 배경", selected = dark, onClick = { dark = true })
         }
-        WallpaperCheck("여행 제목 표시", checked = showTitle, onCheckedChange = { showTitle = it })
-        WallpaperCheck("잠금화면 가이드", checked = showGuides, onCheckedChange = { showGuides = it })
+        TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                WallpaperCheck("여행 제목 표시", checked = showTitle, onCheckedChange = { showTitle = it })
+                TripDivider()
+                WallpaperCheck("잠금화면 가이드", checked = showGuides, onCheckedChange = { showGuides = it })
+            }
+        }
         when {
             lines.isEmpty() -> Caption("이미지에 담을 내용을 먼저 선택해 주세요.")
             !previewable -> Caption("선택한 일정의 이미지용 제목을 입력해 주세요.")
@@ -447,7 +478,7 @@ private fun ManualPhraseEntry(canAdd: Boolean, onAdd: (String, String) -> Unit) 
         label = "한국어 뜻 (선택)",
         singleLine = false
     )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
         TripSecondaryButton("문장 추가", enabled = canAdd && input.isNotBlank(), onClick = {
             onAdd(input.trim(), meaning.trim())
             input = ""
@@ -466,17 +497,30 @@ private fun WallpaperCheck(
     detail: String? = null,
     enabled: Boolean = true
 ) {
+    val palette = TripDesign.palette
     Row(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = TripSizes.minimumTouchTarget)
+            .background(if (checked) palette.primaryTint else palette.surface)
             .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
-            .padding(vertical = TripSpacing.xs),
+            .padding(horizontal = TripSpacing.md, vertical = TripSpacing.sm),
         horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked, onCheckedChange = null, enabled = enabled)
-        Column {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+        Checkbox(
+            checked, onCheckedChange = null, enabled = enabled,
+            colors = CheckboxDefaults.colors(
+                checkedColor = palette.primaryAction,
+                uncheckedColor = palette.fieldOutline,
+                checkmarkColor = palette.onPrimaryAction
+            )
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
+            Text(
+                label,
+                style = if (checked) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+                color = if (enabled) palette.textPrimary else palette.textSecondary
+            )
             if (detail != null) Caption(detail)
         }
     }

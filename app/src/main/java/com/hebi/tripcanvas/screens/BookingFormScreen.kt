@@ -25,17 +25,23 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.hebi.tripcanvas.data.BookingInput
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.BookingType
 import com.hebi.tripcanvas.data.backup.PortableMediaArchive
+import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
+import com.hebi.tripcanvas.data.local.BookingEntity
 import com.hebi.tripcanvas.data.toInput
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
+import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
@@ -48,8 +54,24 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class BookingFieldErrors(val title: Boolean, val reference: Boolean, val note: Boolean)
+
+internal fun bookingFieldErrors(input: BookingInput) = BookingFieldErrors(
+    title = input.title.trim().length !in 1..100,
+    reference = input.referenceNumber.trim().length > 180,
+    note = input.note.trim().length > 2000
+)
+
+private data class BookingFormData(
+    val booking: BookingEntity?,
+    val documents: List<BookingAttachmentEntity>
+)
 
 private val BookingInputSaver = listSaver<BookingInput, String>(
     save = { listOf(it.type.name, it.title, it.startAtLocal, it.referenceNumber, it.note) },
@@ -67,18 +89,21 @@ fun BookingFormScreen(
     val context = LocalContext.current
     val palette = TripDesign.palette
     val scope = rememberCoroutineScope()
-    val stored = if (bookingId == null) null else {
-        val selected by remember(repository, tripId, bookingId) {
-            repository.observeItem(tripId, bookingId)
-        }.collectAsState(initial = null)
-        selected
-    }
-    val documents = if (bookingId == null) emptyList() else {
-        val attached by remember(repository, bookingId) {
-            repository.attachments(bookingId)
-        }.collectAsState(initial = emptyList())
-        attached
-    }
+    var retry by remember(tripId, bookingId) { mutableStateOf(0) }
+    val snapshot by remember(repository, tripId, bookingId, retry) {
+        if (bookingId == null) {
+            flowOf(Result.success(BookingFormData(null, emptyList())))
+        } else {
+            combine(
+                repository.observeItem(tripId, bookingId),
+                repository.attachments(bookingId)
+            ) { item, files -> Result.success(BookingFormData(item, files)) }
+                .catch { emit(Result.failure(it)) }
+        }
+    }.collectAsState(initial = null)
+    val data = snapshot?.getOrNull()
+    val stored = data?.booking
+    val documents = data?.documents.orEmpty()
     var input by rememberSaveable(tripId, bookingId, stateSaver = BookingInputSaver) {
         mutableStateOf(BookingInput())
     }
@@ -86,9 +111,16 @@ fun BookingFormScreen(
     var hydrated by rememberSaveable(tripId, bookingId) { mutableStateOf(bookingId == null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
     var removingId by remember { mutableStateOf<String?>(null) }
     var showReference by remember(bookingId) { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { showReference = false }
+    val titleFocus = remember { FocusRequester() }
+    val referenceFocus = remember { FocusRequester() }
+    val noteFocus = remember { FocusRequester() }
+    var submitted by rememberSaveable(tripId, bookingId) { mutableStateOf(false) }
+    val (invalidTitle, invalidReference, invalidNote) = bookingFieldErrors(input)
     LaunchedEffect(stored?.id) {
         if (!hydrated && stored != null) {
             input = stored.toInput()
@@ -150,20 +182,72 @@ fun BookingFormScreen(
     TripPageFrame(
         title = if (bookingId == null) "예약 추가" else "예약 편집",
         onBack = requestBack,
-        contentSpacing = TripSpacing.md
+        contentSpacing = TripSpacing.sm,
+        bottomAction = {
+            if (hydrated && data != null && (bookingId == null || stored != null)) {
+                if (saveFailed) {
+                    Text(
+                        "예약 정보를 저장하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.error
+                    )
+                }
+                TripPrimaryButton(
+                    label = if (saving) "저장 중" else "예약 정보 저장",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !saving,
+                    onClick = {
+                        submitted = true
+                        saveFailed = false
+                        when {
+                            invalidTitle -> titleFocus.requestFocus()
+                            invalidReference -> referenceFocus.requestFocus()
+                            invalidNote -> noteFocus.requestFocus()
+                            saving -> Unit
+                            else -> {
+                                saving = true
+                                error = null
+                                val draft = input
+                                scope.launch {
+                                    try {
+                                        val id = repository.save(tripId, draft, bookingId)
+                                        onSaved(id)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        saveFailed = true
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+        }
     ) {
-        if (!hydrated) {
+        if (snapshot != null && (data == null || (bookingId != null && stored == null))) {
+            TripErrorState(
+                title = "예약 정보를 불러오지 못했습니다",
+                description = "여행과 예약을 다시 확인해 주세요.",
+                onRetry = { retry++ }
+            )
+        } else if (!hydrated || snapshot == null) {
             TripLoadingState("예약 정보를 불러오는 중")
         } else {
             TripSectionHeading(
                 title = "예약 정보",
-                supportingText = "예약·결제를 대행하지 않고 기기에만 저장합니다."
+                supportingText = "이미 예약한 내용을 기기에 기록합니다. 실제 예약과 결제는 제공하지 않습니다."
             )
             TripTextField(
                 value = input.title,
+                enabled = !saving,
                 onValueChange = { input = input.copy(title = it); error = null },
                 label = "예약명 *",
-                supportingText = "1~100자"
+                modifier = Modifier.focusRequester(titleFocus),
+                isError = submitted && invalidTitle,
+                supportingText = if (submitted && invalidTitle) "예약명을 1~100자로 입력해 주세요." else "1~100자"
             )
             Text("예약 유형", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
             FlowRow(
@@ -174,10 +258,12 @@ fun BookingFormScreen(
                     TripChoiceChip(
                         label = type.label,
                         selected = input.type == type,
+                        enabled = !saving,
                         onClick = { input = input.copy(type = type) }
                     )
                 }
             }
+            TripDivider()
             TripSectionHeading(title = "예약 일정")
             val local = input.startAtLocal.takeIf { it.isNotBlank() }?.let {
                 runCatching { java.time.LocalDateTime.parse(it) }.getOrNull()
@@ -189,6 +275,7 @@ fun BookingFormScreen(
             ) {
                 TripDateField(
                     label = "예약 날짜",
+                    enabled = !saving,
                     date = local?.toLocalDate()?.toString() ?: "선택",
                     error = null,
                     buttonModifier = if (local == null) Modifier.fillMaxWidth() else Modifier,
@@ -203,16 +290,18 @@ fun BookingFormScreen(
                 if (local != null) {
                     TripSecondaryButton(
                         label = "현지 시각  " + input.startAtLocal.substringAfter("T").take(5),
+                        enabled = !saving,
                         onClick = { datePendingTime = local.toLocalDate().toString() }
                     )
-                    androidx.compose.material3.TextButton(onClick = {
+                    androidx.compose.material3.TextButton(enabled = !saving, onClick = {
                         input = input.copy(startAtLocal = "")
                         error = null
                     }) { Text("예약 일시 지우기", color = palette.textPrimary) }
                 }
             }
             if (local == null) {
-                Text("선택 사항입니다. 날짜 선택 후 여행지 시각을 지정하세요.", color = palette.textSecondary)
+                Text("일시 미정 · 날짜를 고르면 현지 시각을 지정할 수 있어요.",
+                    style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
             } else {
                 Text("일정 표시 · " + bookingDateLabel(input.startAtLocal),
                     style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -228,12 +317,17 @@ fun BookingFormScreen(
                     }
                 )
             }
+            TripDivider()
             TripSectionHeading(title = "확인번호·메모")
             TripTextField(
                 value = input.referenceNumber,
+                enabled = !saving,
                 onValueChange = { input = input.copy(referenceNumber = it); error = null },
                 label = "예약 확인번호",
-                supportingText = "선택 사항 · 목록에서는 표시하지 않습니다.",
+                modifier = Modifier.focusRequester(referenceFocus),
+                isError = invalidReference,
+                supportingText = if (invalidReference) "확인번호는 180자까지 입력할 수 있어요."
+                    else "선택 사항 · 목록에서는 표시하지 않습니다.",
                 visualTransformation = if (showReference) {
                     VisualTransformation.None
                 } else {
@@ -242,29 +336,32 @@ fun BookingFormScreen(
             )
             TripSecondaryButton(
                 label = if (showReference) "확인번호 숨기기" else "확인번호 보기",
+                enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { showReference = !showReference }
             )
             Text(
-                "확인번호는 이 편집 화면에서만 선택하여 볼 수 있습니다. " +
-                    "JSON 백업에는 예약 확인번호가 포함될 수 있으므로 공유에 주의하세요.",
+                "JSON 백업에 확인번호가 포함될 수 있으니 공유에 주의하세요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )
             TripTextField(
                 value = input.note,
+                enabled = !saving,
                 onValueChange = { input = input.copy(note = it); error = null },
                 label = "메모",
                 singleLine = false,
-                supportingText = "최대 2,000자"
+                modifier = Modifier.focusRequester(noteFocus),
+                isError = invalidNote,
+                supportingText = if (invalidNote) "메모는 2,000자까지 입력할 수 있어요." else "최대 2,000자"
             )
+            TripDivider()
             TripSectionHeading(
                 title = "예약 첨부",
                 supportingText = "PDF·JPEG·PNG·WebP·GIF·HEIC·HEIF·AVIF · 파일당 최대 10MB"
             )
             Text(
-                "문서 원본과 접근 URI는 JSON 백업에 포함되지 않습니다. 파일 이동·삭제 또는 " +
-                    "접근 권한 만료 시 다시 연결해야 합니다.",
+                "JSON 백업에 원본과 파일 연결 정보는 포함되지 않습니다. 파일을 옮기거나 권한이 만료되면 다시 연결해 주세요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )
@@ -290,9 +387,7 @@ fun BookingFormScreen(
                             Text(
                                 document.displayName,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = palette.textPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = palette.textPrimary
                             )
                             Text(
                                 if (document.mimeType == "application/pdf") "PDF 문서" else "이미지",
@@ -313,6 +408,7 @@ fun BookingFormScreen(
                             ) {
                                 TripSecondaryButton(
                                     label = "파일 열기",
+                                    enabled = !saving,
                                     onClick = {
                                         error = openBookingFile(context, document)
                                     }
@@ -348,29 +444,9 @@ fun BookingFormScreen(
             if (error != null) {
                 TripErrorState(
                     title = "예약 작업 오류", description = requireNotNull(error),
-                    onRetry = { error = null }
+                    onRetry = { error = null }, actionLabel = "닫기"
                 )
             }
-            TripPrimaryButton(
-                label = if (saving) "저장 중" else "예약 정보 저장",
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !saving,
-                onClick = {
-                    if (!saving) {
-                        saving = true; error = null
-                        scope.launch {
-                            try {
-                                val id = repository.save(tripId, input, bookingId)
-                                onSaved(id)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failed: Exception) {
-                                error = failed.message ?: "예약 정보를 저장할 수 없습니다."
-                            } finally { saving = false }
-                        }
-                    }
-                }
-            )
         }
     }
     if (showDiscard) {
@@ -399,6 +475,7 @@ fun BookingFormScreen(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failed: Exception) {
+                            removingId = null
                             error = "파일 연결을 제거하지 못했습니다."
                         } finally { saving = false }
                     }
@@ -410,7 +487,7 @@ fun BookingFormScreen(
 
 internal fun openBookingFile(
     context: android.content.Context,
-    document: com.hebi.tripcanvas.data.local.BookingAttachmentEntity
+    document: BookingAttachmentEntity
 ): String? = try {
     val uri = Uri.parse(document.uriString)
     require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
@@ -442,7 +519,7 @@ private fun BookingTimePicker(
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(date + " 현지 시각") },
-        shape = androidx.compose.ui.graphics.RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         text = { androidx.compose.material3.TimeInput(state = state) },
         confirmButton = {
             androidx.compose.material3.TextButton(

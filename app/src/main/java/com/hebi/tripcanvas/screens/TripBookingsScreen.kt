@@ -8,7 +8,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,24 +32,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextOverflow
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.BookingType
 import com.hebi.tripcanvas.data.local.BookingEntity
+import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
-import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripStatusTag
+import com.hebi.tripcanvas.designsystem.components.TripStatusTone
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -61,16 +62,12 @@ fun TripBookingsScreen(
     onCreate: () -> Unit,
     onEdit: (String) -> Unit
 ) {
-    val palette = TripDesign.palette
     val scope = rememberCoroutineScope()
-    val bookings by remember(repository, tripId) {
-        repository.observe(tripId)
-    }.collectAsState(initial = emptyList())
+    val reservations = remember(repository, tripId) { repository.observe(tripId) }
     var deleteTarget by remember { mutableStateOf<BookingEntity?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var filter by rememberSaveable(tripId) { mutableStateOf("all") }
-    val filtered = bookings.filter { filter == "all" || it.type == filter }
 
     TripPageFrame(
         title = "예약 자료",
@@ -81,39 +78,43 @@ fun TripBookingsScreen(
                 enabled = !busy, onClick = onCreate)
         }
     ) {
-        TripSectionHeading(
-            title = "예약 " + bookings.size + "건",
-            supportingText = "항공·숙소·교통·입장권 예약 정보를 보관합니다. 실제 예약·결제는 제공하지 않습니다."
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-        ) {
-            TripChoiceChip("전체", filter == "all", onClick = { filter = "all" })
-            BookingType.entries.forEach { type ->
-                TripChoiceChip(type.label, filter == type.name, onClick = { filter = type.name })
-            }
-        }
-        if (filtered.isEmpty()) {
-            TripEmptyState(
-                if (bookings.isEmpty()) "등록된 예약이 없습니다" else "선택한 유형의 예약이 없습니다",
-                "예약 정보를 직접 추가하거나 다른 유형을 선택해 주세요."
+        ArchiveContent(reservations, "예약 자료") { bookings ->
+            val filtered = bookings.filter { filter == "all" || it.type == filter }
+            TripSectionHeading(
+                title = "예약 " + bookings.size + "건",
+                supportingText = "예약 일시는 여행지의 현지 시각입니다."
             )
-        }
-        filtered.forEach { booking ->
-            key(booking.id) {
-                BookingListCard(
-                    booking = booking,
-                    repository = repository,
-                    busy = busy,
-                    onEdit = { onEdit(booking.id) },
-                    onDelete = { deleteTarget = booking }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+            ) {
+                TripChoiceChip("전체", filter == "all", onClick = { filter = "all" })
+                BookingType.entries.forEach { type ->
+                    TripChoiceChip(type.label, filter == type.name, onClick = { filter = type.name })
+                }
+            }
+            if (filtered.isEmpty()) {
+                TripEmptyState(
+                    if (bookings.isEmpty()) "등록된 예약이 없습니다" else "선택한 유형의 예약이 없습니다",
+                    if (bookings.isEmpty()) "예약을 저장하면 PDF나 이미지를 첨부할 수 있어요."
+                    else "다른 유형을 선택하거나 새 예약을 추가해 주세요."
                 )
             }
+            filtered.forEach { booking ->
+                key(booking.id) {
+                    BookingListCard(
+                        booking = booking,
+                        repository = repository,
+                        busy = busy,
+                        onEdit = { onEdit(booking.id) },
+                        onDelete = { deleteTarget = booking }
+                    )
+                }
+            }
         }
-         if (error != null) {
-            TripErrorState("예약 작업 오류", requireNotNull(error), onRetry = { error = null })
+        if (error != null) {
+            TripErrorState("예약 작업 오류", requireNotNull(error), onRetry = { error = null }, actionLabel = "닫기")
         }
     }
     deleteTarget?.let { target ->
@@ -134,6 +135,7 @@ fun TripBookingsScreen(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failed: Exception) {
+                            deleteTarget = null
                             error = "예약 정보를 삭제할 수 없습니다."
                         } finally { busy = false }
                     }
@@ -152,9 +154,11 @@ private fun BookingListCard(
     onDelete: () -> Unit
 ) {
     val palette = TripDesign.palette
-    val attachments by remember(repository, booking.id) {
+    val attachmentSummary by remember(repository, booking.id) {
         repository.attachments(booking.id)
-    }.collectAsState(initial = emptyList())
+            .map { bookingAttachmentLabel(it.size) }
+            .catch { emit("첨부 수 확인 불가") }
+    }.collectAsState(initial = "첨부 확인 중")
     var menuExpanded by remember(booking.id) { mutableStateOf(false) }
 
     TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
@@ -167,11 +171,8 @@ private fun BookingListCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                    Text(BookingType.valueOf(booking.type).label, style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary)
-                    Text(booking.title, style = MaterialTheme.typography.titleLarge,
-                        color = palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.weight(1f)) {
+                    TripStatusTag(BookingType.valueOf(booking.type).label, TripStatusTone.Accent)
                 }
                 Box {
                     IconButton(
@@ -202,13 +203,10 @@ private fun BookingListCard(
                     }
                 }
             }
-             Text(
-                "예약 일정 · " + bookingDateLabel(booking.startAtLocal),
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary
-            )
+            Text(booking.title, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
             Text(
-                bookingAttachmentLabel(attachments.size),
+                if (booking.startAtLocal.isNullOrBlank()) "일시 미정"
+                else "예약 일정 · " + bookingDateLabel(booking.startAtLocal),
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
@@ -219,9 +217,22 @@ private fun BookingListCard(
                     color = palette.textSecondary
                 )
             }
-            TextButton(onClick = onEdit, enabled = !busy,
-                modifier = Modifier.align(Alignment.End).sizeIn(minHeight = TripSizes.minimumTouchTarget)) {
-                Text("예약 상세·편집", color = palette.textPrimary)
+            TripDivider()
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+            ) {
+                Text(
+                    attachmentSummary,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                TextButton(onClick = onEdit, enabled = !busy,
+                    modifier = Modifier.sizeIn(minHeight = TripSizes.minimumTouchTarget)) {
+                    Text("예약 상세·편집", color = palette.primaryAction)
+                }
             }
         }
     }

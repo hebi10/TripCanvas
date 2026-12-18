@@ -1,19 +1,18 @@
 package com.hebi.tripcanvas.screens
 
-import com.hebi.tripcanvas.update.PlayUpdateDialog
-
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -21,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,46 +30,47 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.hebi.tripcanvas.monetization.TripHomeBanner
-import com.hebi.tripcanvas.data.TripRepository
-import com.hebi.tripcanvas.data.ItineraryRepository
 import com.hebi.tripcanvas.data.ChecklistRepository
 import com.hebi.tripcanvas.data.ExpenseRepository
+import com.hebi.tripcanvas.data.ItineraryRepository
+import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.TripBudgetEntity
-import com.hebi.tripcanvas.designsystem.components.TripProgressIndicator
-import com.hebi.tripcanvas.designsystem.components.TripDivider
-import com.hebi.tripcanvas.designsystem.components.TripTextField
-import com.hebi.tripcanvas.domain.calculateExpenseTotals
-import com.hebi.tripcanvas.domain.displayMoney
-import com.hebi.tripcanvas.domain.budgetUsageProgress
-import com.hebi.tripcanvas.domain.checklistCompletionFraction
-import java.math.BigDecimal
-import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.combine
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
+import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripStatusTag
+import com.hebi.tripcanvas.designsystem.components.TripStatusTone
+import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
+import com.hebi.tripcanvas.domain.ExpenseTotals
+import com.hebi.tripcanvas.domain.HomeTrip
 import com.hebi.tripcanvas.domain.TripPhase
-import com.hebi.tripcanvas.domain.daysUntil
+import com.hebi.tripcanvas.domain.calculateExpenseTotals
+import com.hebi.tripcanvas.domain.displayMoney
 import com.hebi.tripcanvas.domain.phase
+import com.hebi.tripcanvas.domain.prioritizeTrips
+import com.hebi.tripcanvas.domain.summaryTiming
+import com.hebi.tripcanvas.monetization.TripHomeBanner
 import com.hebi.tripcanvas.ui.TripPageFrame
+import com.hebi.tripcanvas.update.PlayUpdateDialog
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 private enum class TripListFilter(val label: String, val emptyLabel: String) {
@@ -105,7 +106,7 @@ fun HomeScreen(
     isHomeCurrent: () -> Boolean = { false },
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(TripListFilter.All) }
-    val now = tripClock(java.time.ZoneOffset.UTC)?.toInstant() ?: java.time.Instant.now()
+    val now = tripClock(ZoneOffset.UTC)?.toInstant() ?: Instant.now()
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var menuTripId by remember { mutableStateOf<String?>(null) }
@@ -118,34 +119,48 @@ fun HomeScreen(
     val state by flow.collectAsState(initial = TripListState.Loading)
     val p = TripDesign.palette
 
+    fun closeSearch() {
+        search = ""
+        searchVisible = false
+    }
+    BackHandler(enabled = searchVisible && menuTripId == null && deleteTarget == null) { closeSearch() }
     TripPageFrame(
         title = "TripCanvas",
-        contentSpacing = TripSpacing.xs,
+        contentSpacing = TripSpacing.sm,
         compactHeader = true,
         trailingActions = {
             IconButton(
-                onClick = { searchVisible = !searchVisible; if (!searchVisible) search = "" },
+                onClick = { if (searchVisible) closeSearch() else searchVisible = true },
                 modifier = Modifier.size(TripSizes.minimumTouchTarget)
             ) {
-                Icon(if (searchVisible) TripIcons.Close else TripIcons.Search,
+                Icon(
+                    if (searchVisible) TripIcons.Close else TripIcons.Search,
                     contentDescription = if (searchVisible) "검색 닫기" else "여행 검색",
-                    tint = p.textPrimary)
+                    tint = p.textPrimary
+                )
             }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.size(TripSizes.minimumTouchTarget)
-            ) {
+            IconButton(onClick = onOpenSettings, modifier = Modifier.size(TripSizes.minimumTouchTarget)) {
                 Icon(TripIcons.Settings, contentDescription = "설정", tint = p.textPrimary)
             }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxxs)) {
-            Text("내 여행", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
             Text(
-                "여행을 만들고 일정과 경비를 한곳에서 관리하세요.",
-                style = MaterialTheme.typography.labelMedium,
-                color = p.textSecondary
+                "내 여행",
+                modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = p.textPrimary
             )
+            if ((state as? TripListState.Ready)?.trips?.isNotEmpty() == true) {
+                TextButton(onClick = onCreateTrip, modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)) {
+                    Icon(TripIcons.Add, contentDescription = null, tint = p.primaryAction)
+                    Text("새 여행 만들기", style = MaterialTheme.typography.labelLarge, color = p.primaryAction)
+                }
+            }
         }
         if (searchVisible) {
             TripTextField(
@@ -155,27 +170,18 @@ fun HomeScreen(
                 placeholder = "여행명 또는 목적지"
             )
         }
-        if (LocalDensity.current.fontScale < 1.4f) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                TripListFilter.entries.forEach { filter ->
-                    TripChoiceChip(label = filter.label, selected = filter == selectedFilter,
-                        onClick = { selectedFilter = filter }, modifier = Modifier.weight(1f))
-                }
-            }
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                TripListFilter.entries.forEach { filter ->
-                    TripChoiceChip(label = filter.label, selected = filter == selectedFilter,
-                        onClick = { selectedFilter = filter })
-                }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
+            TripListFilter.entries.forEach { filter ->
+                TripChoiceChip(
+                    label = filter.label,
+                    selected = filter == selectedFilter,
+                    onClick = { selectedFilter = filter }
+                )
             }
         }
-        TripPrimaryButton(
-            label = "새 여행 만들기",
-            onClick = onCreateTrip,
-            modifier = Modifier.fillMaxWidth()
-        )
         when (val result = state) {
             TripListState.Loading -> TripLoadingState("여행 목록을 불러오는 중")
             TripListState.Failed -> TripErrorState(
@@ -185,30 +191,38 @@ fun HomeScreen(
             )
             is TripListState.Ready -> {
                 val term = search.trim()
-                val filtered = result.trips.filter { trip ->
-                    selectedFilter.includes(trip.phase(now)) &&
-                        (term.isEmpty() || listOf(trip.title, trip.country, trip.city).any { it.contains(term, ignoreCase = true) })
+                val visible = remember(result.trips, term, selectedFilter, now) {
+                    val matches = result.trips.filter { trip ->
+                        selectedFilter.includes(trip.phase(now)) &&
+                            listOf(trip.title, trip.country, trip.city).any { it.contains(term, ignoreCase = true) }
+                    }
+                    prioritizeTrips(matches, now)
                 }
-                if (filtered.isEmpty()) {
-                    TripEmptyState(
-                        title = if (term.isNotEmpty()) "검색 결과가 없습니다" else selectedFilter.emptyLabel,
-                        description = if (term.isNotEmpty()) "검색어를 변경해 주세요." else if (selectedFilter == TripListFilter.All) {
-                            "첫 여행을 만들어보세요. 여행 정보는 기기에 저장됩니다."
-                        } else {
-                            "다른 여행 상태를 선택하거나 새 여행을 추가해 보세요."
-                        },
-                        actionLabel = null
+                when {
+                    result.trips.isEmpty() -> TripEmptyState(
+                        title = "등록된 여행이 없습니다",
+                        description = "여행을 만들고 일정과 경비를 한곳에서 관리하세요.",
+                        actionLabel = "첫 여행 만들기",
+                        onAction = onCreateTrip
                     )
-                } else {
-                    Text(
-                        "여행 " + filtered.size + "개",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = p.textSecondary
+                    visible.isEmpty() && term.isNotEmpty() -> TripEmptyState(
+                        title = "검색 결과가 없습니다",
+                        description = "다른 여행명이나 목적지를 입력해 보세요.",
+                        actionLabel = "검색 지우기",
+                        onAction = { search = "" }
                     )
-                    filtered.forEach { trip ->
-                        key(trip.id) {
+                    visible.isEmpty() -> TripEmptyState(
+                        title = selectedFilter.emptyLabel,
+                        description = "다른 여행 상태를 선택해 보세요.",
+                        actionLabel = "전체 보기",
+                        onAction = { selectedFilter = TripListFilter.All }
+                    )
+                    else -> {
+                        Text("여행 ${visible.size}개", style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+                        HomeTripList(visible) { entry ->
+                            val trip = entry.trip
                             TripListCard(
-                                trip = trip,
+                                entry = entry,
                                 now = now,
                                 onToday = { onToday(trip.id) },
                                 onOpen = { onOpenTrip(trip.id) },
@@ -243,9 +257,41 @@ fun HomeScreen(
 }
 
 @Composable
+private fun HomeTripList(entries: List<HomeTrip>, card: @Composable (HomeTrip) -> Unit) {
+    val p = TripDesign.palette
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 776.dp && LocalDensity.current.fontScale < 1.4f) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+            entries.groupBy { it.phase }.forEach { (phase, trips) ->
+                if (phase == TripPhase.Completed && entries.first().phase != phase) {
+                    Text(
+                        "지난 여행",
+                        modifier = Modifier.padding(top = TripSpacing.sm).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = p.textPrimary
+                    )
+                }
+                if (columns == 1) {
+                    trips.forEach { entry -> key(entry.trip.id) { card(entry) } }
+                } else {
+                    trips.chunked(columns).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.md)) {
+                            pair.forEach { entry ->
+                                key(entry.trip.id) { Box(Modifier.weight(1f)) { card(entry) } }
+                            }
+                            if (pair.size == 1 && !pair.first().featured) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TripListCard(
-    trip: TripEntity,
-    now: java.time.Instant,
+    entry: HomeTrip,
+    now: Instant,
     onToday: () -> Unit,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
@@ -257,74 +303,55 @@ private fun TripListCard(
     expenseRepository: ExpenseRepository?
 ) {
     val p = TripDesign.palette
-    val phase = trip.phase(now)
-    val destination = listOf(trip.country, trip.city)
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
-    val timing = when (phase) {
-        TripPhase.Upcoming -> "출발 D-" + trip.daysUntil(now)
-        TripPhase.Active -> "여행 진행 중"
-        TripPhase.Completed -> "지난 여행"
-    }
-    val summaryFlow = remember(trip.id, trip.currencyCode, itineraryRepository, checklistRepository, expenseRepository) {
-        if (itineraryRepository == null || checklistRepository == null || expenseRepository == null) {
-            kotlinx.coroutines.flow.flowOf<HomeTripSummary?>(null)
-        } else {
-            combine(
-                itineraryRepository.observeTripCount(trip.id),
-                checklistRepository.observe(trip.id),
-                expenseRepository.observe(trip.id),
-                expenseRepository.observeBudget(trip.id)
-            ) { schedules, checklist, expenses, budget ->
-                val totals = calculateExpenseTotals(expenses, trip.currencyCode)
-                HomeTripSummary(schedules, checklist.count { it.checked }, checklist.size,
-                    totals.baseSpent, budget, totals.unconvertedByCurrency.isNotEmpty())
-            }.map<HomeTripSummary, HomeTripSummary?> { it }.catch { emit(null) }
-        }
-    }
-    val summary by summaryFlow.collectAsState(initial = null)
-
+    val trip = entry.trip
+    val destination = listOf(trip.country, trip.city).filter { it.isNotBlank() }.joinToString(" · ")
+    val dates = trip.startDate.replace('-', '.') + " ~ " + trip.endDate.replace('-', '.')
     Surface(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpen,
         color = p.surface,
-        shape = RectangleShape,
-        border = BorderStroke(1.dp, p.outline)
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, if (entry.featured) p.primaryAction else p.outline)
     ) {
         Column(
-            modifier = Modifier.padding(TripSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+            modifier = Modifier.padding(TripSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                ) {
-                    Text(
-                        text = trip.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = p.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (destination.isNotEmpty()) {
-                        Text(
-                            text = destination,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = p.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
+                    if (entry.featured) {
+                        TripStatusTag(
+                            label = if (entry.phase == TripPhase.Active) "여행 중 · ${trip.summaryTiming(now)}" else trip.summaryTiming(now),
+                            tone = TripStatusTone.Accent
                         )
                     }
                     Text(
-                        text = trip.startDate.replace('-', '.') + " ~ " + trip.endDate.replace('-', '.'),
-                        style = MaterialTheme.typography.bodyMedium,
+                        trip.title,
+                        style = if (entry.featured) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                         color = p.textPrimary
                     )
+                    if (destination.isNotEmpty() || !entry.featured) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                        ) {
+                            if (destination.isNotEmpty()) {
+                                Text(destination, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                            }
+                            if (!entry.featured) {
+                                Text(
+                                    trip.summaryTiming(now),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (entry.phase == TripPhase.Completed) p.textSecondary else p.primaryAction
+                                )
+                            }
+                        }
+                    }
+                    Text(dates, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                 }
                 Box {
                     IconButton(
@@ -364,87 +391,88 @@ private fun TripListCard(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TripStatusTag(label = phase.label)
-                Text(
-                    text = timing,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = p.textPrimary
-                )
+            if (checklistRepository != null && expenseRepository != null) {
+                if (entry.featured && itineraryRepository != null) {
+                    HomeTripMetrics(trip, entry.phase, itineraryRepository, checklistRepository, expenseRepository)
+                } else {
+                    CompactTripMetrics(trip, checklistRepository, expenseRepository)
+                }
             }
-            summary?.let { current ->
-                TripDivider(modifier = Modifier.padding(vertical = TripSpacing.xs))
-                HomeTripMetrics(current, trip.currencyCode, compact = phase == TripPhase.Completed)
-            }
-            if (phase == TripPhase.Active) {
-                TripPrimaryButton(
-                    label = "오늘 일정 바로가기",
-                    onClick = onToday,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (entry.phase == TripPhase.Active) {
+                TripPrimaryButton("오늘 일정 바로가기", onToday, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 private data class HomeTripSummary(
-    val schedules: Int, val completed: Int, val total: Int,
-    val spent: BigDecimal, val budget: TripBudgetEntity?, val unconverted: Boolean
+    val schedules: Int,
+    val completed: Int,
+    val total: Int,
+    val totals: ExpenseTotals,
+    val budget: TripBudgetEntity?
 )
 
 @Composable
-private fun HomeTripMetrics(summary: HomeTripSummary, currency: String, compact: Boolean) {
-    val p = TripDesign.palette
-    val budget = summary.budget?.takeUnless { compact }?.takeIf { it.currencyCode == currency }
-    val usage = budget?.let { budgetUsageProgress(summary.spent, BigDecimal(it.amountDecimal)) }
-    val expenseMetric: @Composable (Modifier) -> Unit = { modifier ->
-        HomeMetric("경비", displayMoney(summary.spent.toPlainString(), currency), modifier) {
-            usage?.let {
-                TripProgressIndicator(it.fraction, "예산 사용률 " + it.percentage, warning = it.overBudget)
-                Text(it.percentage, style = MaterialTheme.typography.bodySmall,
-                    color = if (it.overBudget) p.warning else p.textSecondary)
-            }
-        }
+private fun HomeTripMetrics(
+    trip: TripEntity,
+    phase: TripPhase,
+    itinerary: ItineraryRepository,
+    checklist: ChecklistRepository,
+    expenses: ExpenseRepository
+) {
+    val flow = remember(trip.id, trip.currencyCode, itinerary, checklist, expenses) {
+        combine(
+            itinerary.observeTripCount(trip.id),
+            checklist.observe(trip.id),
+            expenses.observe(trip.id),
+            expenses.observeBudget(trip.id)
+        ) { schedules, items, entries, budget ->
+            HomeTripSummary(
+                schedules, items.count { it.checked }, items.size,
+                calculateExpenseTotals(entries, trip.currencyCode), budget
+            )
+        }.map<HomeTripSummary, HomeTripSummary?> { it }.catch { emit(null) }
     }
-    val packingMetric: @Composable (Modifier) -> Unit = { modifier ->
-        HomeMetric("준비물", summary.completed.toString() + " / " + summary.total, modifier) {
-            if (!compact && summary.total > 0) {
-                TripProgressIndicator(checklistCompletionFraction(summary.completed, summary.total),
-                    "준비 완료 " + summary.completed + " / " + summary.total)
-                Text((summary.completed * 100.0 / summary.total).roundToInt().toString() + "%",
-                    style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-            }
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-        if (LocalDensity.current.fontScale >= 1.4f) {
-            HomeMetric("일정", summary.schedules.toString() + "개")
-            expenseMetric(Modifier.fillMaxWidth())
-            packingMetric(Modifier.fillMaxWidth())
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-                HomeMetric("일정", summary.schedules.toString() + "개", Modifier.weight(1f))
-                expenseMetric(Modifier.weight(1.65f))
-                packingMetric(Modifier.weight(1f))
-            }
-        }
-        if (budget != null) Text("예산 " + displayMoney(budget.amountDecimal, currency),
-            style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-        if (summary.unconverted) Text("미환산 외화 제외", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+    val summary by flow.collectAsState(initial = null)
+    summary?.let {
+        TripDivider()
+        if (phase == TripPhase.Upcoming) SummaryLine("일정", "${it.schedules}개")
+        SummaryPacking(it.completed, it.total)
+        SummaryExpenses(it.totals, it.budget, showBudgetFirst = phase == TripPhase.Upcoming)
     }
 }
 
 @Composable
-private fun HomeMetric(label: String, value: String, modifier: Modifier = Modifier,
-    detail: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {}
-) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = TripDesign.palette.textSecondary)
-        Text(value, style = MaterialTheme.typography.titleMedium, color = TripDesign.palette.textPrimary)
-        detail()
+private fun CompactTripMetrics(trip: TripEntity, checklist: ChecklistRepository, expenses: ExpenseRepository) {
+    val flow = remember(trip.id, trip.currencyCode, checklist, expenses) {
+        combine(checklist.observe(trip.id), expenses.observe(trip.id)) { items, entries ->
+            val completed = items.count { it.checked }
+            val packing = if (items.isEmpty()) "미등록" else "$completed / ${items.size}"
+            val totals = calculateExpenseTotals(entries, trip.currencyCode)
+            val spent = displayMoney(totals.baseSpent.toPlainString(), trip.currencyCode)
+            Triple(spent, packing, totals.unconvertedByCurrency.isNotEmpty())
+        }.catch { /* The trip itself remains available if a secondary metric cannot be read. */ }
+    }
+    val summary by flow.collectAsState(initial = null)
+    summary?.let { (spent, packing, excluded) ->
+        val p = TripDesign.palette
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(TripSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+            maxItemsInEachRow = if (LocalDensity.current.fontScale >= 1.4f) 1 else 2
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                Text("경비", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                Text(spent, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                Text("준비물", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                Text(packing, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+            }
+            if (excluded) {
+                Text("미환산 외화 제외", style = MaterialTheme.typography.labelMedium, color = p.warning)
+            }
+        }
     }
 }

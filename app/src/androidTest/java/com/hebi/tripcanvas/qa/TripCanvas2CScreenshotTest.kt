@@ -152,7 +152,7 @@ class TripCanvas2CScreenshotTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 awaitText("여행 40개")
                 awaitText("목록 여행 0")
-                awaitText("1 / 1")
+                awaitText("1 / 1", By.textContains("1 / 1"))
                 report.appendText("launch_to_visible_summary_ms=" +
                     (android.os.SystemClock.elapsedRealtime() - start) + "\n")
                 measureScroll(scenario, report, "home_40", "목록 여행 ")
@@ -175,6 +175,8 @@ class TripCanvas2CScreenshotTest {
             }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 click(source.title)
+                click("보관함 열기")
+                awaitText("여행 준비")
                 awaitText("여행 기록 열기")
                 navigator.clickVisible(By.desc("여행 기록 열기"), "여행 기록 열기", "새 기록")
                 awaitText("목록 사진 0")
@@ -271,8 +273,11 @@ class TripCanvas2CScreenshotTest {
                 awaitText("내 여행")
                 click("제주 주말 여행")
                 awaitText("여행 한눈에")
-                navigator.clickVisible(By.desc(editor), editor, editor)
-                navigator.clickVisible(By.text("여행지 문장"), "여행지 문장", "일본어")
+                click("보관함 열기")
+                awaitText("여행 준비")
+                navigator.clickVisible(By.desc(editor), editor)
+                awaitText("여행지 문장", By.desc("여행지 문장 보기"))
+                navigator.clickVisible(By.desc("여행지 문장 보기"), "여행지 문장", "일본어")
                 navigator.clickVisible(By.text("일본어"), "일본어")
                 val phrase = "すみません、駅はどこですか？"
                 navigator.clickVisible(By.textContains(phrase), phrase)
@@ -284,13 +289,16 @@ class TripCanvas2CScreenshotTest {
                 )
 
                 device.pressBack()
+                awaitText("여행 준비")
+                device.pressBack()
                 awaitText("여행 한눈에")
                 // The workspace overview also contains the text "여행 일정".
                 // Wait for a date chip that only exists in the schedule screen.
-                navigator.clickVisible(By.desc("일정 열기"), "일정 열기", "11/21 토")
+                navigator.clickVisible(By.desc("일정·지도 열기"), "일정·지도 열기", "11/21 토")
                 navigator.clickVisible(By.text("11/21 토"), "11/21 토", secondDayTitle)
                 navigator.clickVisible(By.desc("일정 더보기"), "일정 더보기", editor)
-                navigator.clickVisible(By.text(editor), editor, "여행지 문장")
+                navigator.clickVisible(By.text(editor), editor)
+                awaitText("여행지 문장", By.desc("여행지 문장 보기"))
                 awaitText("날짜 선택  2026-11-21")
                 awaitText(secondDayTitle, By.textContains(secondDayTitle))
                 assertTrue(
@@ -395,8 +403,8 @@ class TripCanvas2CScreenshotTest {
     fun captureRealMainActivityAndExerciseMvp() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitText("제주 주말 여행")
-            awaitText("KRW 12,500")
-            awaitText("1 / 3")
+            awaitText("KRW 12,500", By.textContains("KRW 12,500"))
+            awaitText("1 / 3", By.textContains("1 / 3"))
             capture("01-home-light")
             assertStatusBarBackground(dark = false)
             val today = LocalDate.now(ZoneId.of("Asia/Seoul"))
@@ -418,6 +426,8 @@ class TripCanvas2CScreenshotTest {
             capture("01c1-home-edit-date-picker")
             click("취소")
             awaitText("현지 설정")
+            click("시간대·통화 변경")
+            awaitText("Asia/Seoul")
             capture("01c2-home-edit-local-settings")
             device.pressBack()
             awaitText("내 여행")
@@ -431,11 +441,11 @@ class TripCanvas2CScreenshotTest {
             awaitText("여행 한눈에")
             assertTrue(
                 "첫 화면에서 일정 빠른 실행이 보여야 합니다.",
-                device.wait(Until.hasObject(By.desc("일정 열기")), 3000)
+                device.wait(Until.hasObject(By.desc("일정·지도 열기")), 3000)
             )
             assertTrue(
                 "첫 화면에서 경비 빠른 실행이 보여야 합니다.",
-                device.wait(Until.hasObject(By.desc("경비 열기")), 3000)
+                device.wait(Until.hasObject(By.desc("경비·정산 열기")), 3000)
             )
             capture("02a0-workspace-quick-actions-light")
             capture("02a-workspace-overview-light")
@@ -443,20 +453,20 @@ class TripCanvas2CScreenshotTest {
             awaitText("여행 일정과 지출을 한눈에")
             capture("02a1-workspace-details-light")
             click("여행 설명 접기")
-            awaitText("작업 도구")
-            swipeUp()
-            awaitText("일정 열기")
+            click("보관함 열기")
+            awaitText("여행 준비")
+            awaitText("여행 도구")
+            awaitText("일정·지도 열기")
             capture("02b-workspace-tools-light")
             capture("02d-schedule-before-click")
-            click("일정 열기")
+            click("일정·지도 열기")
             capture("02d-schedule-after-click")
             awaitText("여행 일정")
             click("11/20 금")
             awaitText("11월 20일 · 금요일")
-            awaitText("11월 20일 · 금요일")
             awaitText("공항 도착")
-            awaitText("10:00")
-            awaitText("10:30")
+            awaitText("10:00", By.textContains("10:00"))
+            awaitText("10:30", By.textContains("10:30"))
             assertTrue(
                 "짧은 여행에서 중복 날짜 선택기를 노출하면 안 됩니다.",
                 !device.hasObject(By.text("다른 날짜 선택"))
@@ -493,28 +503,37 @@ class TripCanvas2CScreenshotTest {
             click("취소")
             assertTrue(waitForScheduleCount(2))
             device.pressBack()
-            awaitText("작업 도구")
+            awaitText("여행 한눈에")
+            click("일정·지도 열기")
             awaitText("저장 장소 관리")
             capture("02c-workspace-tools-last-light")
             navigator.clickVisible(By.desc("저장 장소 관리"), "저장 장소 관리", expectedAfter = "여행 장소")
             awaitText("여행 장소")
             capture("02e-workspace-places-route")
             device.pressBack()
-            awaitText("작업 도구")
+            awaitText("여행 일정")
+            device.pressBack()
+            awaitText("여행 한눈에")
             if (today.isAfter(LocalDate.parse("2026-11-22"))) {
-                awaitText("정산 확인")
+                awaitText("여행 리포트 보기")
                 awaitText("기록 보기")
-                awaitText("리포트 보기")
+                awaitText("경비·정산 열기")
             } else {
-                awaitText("다음 일정")
+                awaitText("오늘의 여행")
             }
-            awaitText("사용 경비")
-            awaitText("KRW 12,500")
-            awaitText("준비물 완료")
-            awaitText("1 / 3")
-            awaitText("경비 열기")
+            if (today.isBefore(LocalDate.parse("2026-11-20"))) {
+                awaitText("예산")
+                awaitText("지출 KRW 12,500")
+            } else {
+                awaitText("경비")
+                awaitText("KRW 12,500")
+            }
+            awaitText("보관함 열기")
+            awaitText("경비·정산 열기")
             capture("02-workspace-light")
 
+            click("보관함 열기")
+            awaitText("여행 준비")
             openScreen("준비물 열기", "체크 상태와 항목 순서는 기기에 저장됩니다.")
             awaitText("준비 완료 1 / 3")
             awaitText("여권")
@@ -591,7 +610,7 @@ class TripCanvas2CScreenshotTest {
             device.pressBack()
             awaitText("준비물 열기")
 
-            openScreen("경비 열기", "예산 설정·변경")
+            openScreen("경비·정산 열기", "예산 설정·변경")
             awaitText("예산 현황")
             awaitText("총예산")
             awaitText("지출 합계")
@@ -610,13 +629,7 @@ class TripCanvas2CScreenshotTest {
             openScreen("지출 추가", "지출 정보")
             awaitText("지출 일시")
             capture("09-expense-create-form")
-            repeat(12) {
-                if (!device.hasObject(By.text("지출 저장"))) {
-                    val scrollView = device.findObject(By.scrollable(true))
-                        ?: throw AssertionError("지출 입력 화면의 스크롤 영역을 찾지 못했습니다.")
-                    scrollView.scroll(Direction.DOWN, 0.75f)
-                }
-            }
+            awaitText("최대 2,000자")
             awaitText("지출 저장")
             capture("09a-expense-form-bottom")
             click("지출 저장")
@@ -628,7 +641,7 @@ class TripCanvas2CScreenshotTest {
             device.pressBack()
             awaitText("예산·경비")
             device.pressBack()
-            awaitText("경비 열기")
+            awaitText("경비·정산 열기")
             device.pressBack()
             awaitText("TripCanvas")
 
@@ -642,8 +655,14 @@ class TripCanvas2CScreenshotTest {
             awaitText("암호화 백업 비밀번호 설정")
             device.pressBack()
             awaitText("암호화 백업 내보내기")
+            click("고급 옵션 · 평문 JSON")
             awaitText("평문 JSON 내보내기")
-            openAndroidDocumentPicker("평문 JSON 내보내기", "save")
+            click("평문 JSON 내보내기")
+            awaitText("암호화 없이 저장할까요?")
+            click("취소")
+            assertEquals(context.packageName, device.currentPackageName)
+            click("평문 JSON 내보내기")
+            openAndroidDocumentPicker("평문 파일 저장 계속", "save")
             capture("13-android-file-save-picker")
             device.pressBack()
             awaitText("백업·복원")
@@ -677,13 +696,16 @@ class TripCanvas2CScreenshotTest {
             click("제주 주말 여행")
             awaitText("여행 한눈에")
             capture("16a-workspace-overview-dark")
-            awaitText("작업 도구")
+            click("보관함 열기")
+            awaitText("여행 준비")
             capture("16b-workspace-tools-dark")
-            awaitText("준비물 완료")
-            awaitText("1 / 4")
-            awaitText("경비 열기")
+            awaitText("준비물 열기")
+            awaitText("여행 도구")
+            click("요약 열기")
+            awaitText("여행 한눈에")
+            awaitText("경비·정산 열기")
             capture("16-workspace-dark")
-            click("일정 열기")
+            click("일정·지도 열기")
             awaitText("여행 일정")
             click("11/20 금")
             awaitText("11월 20일 · 금요일")
@@ -695,18 +717,19 @@ class TripCanvas2CScreenshotTest {
             capture("16d-schedule-actions-menu-dark")
             device.pressBack()
             device.pressBack()
-            awaitText("작업 도구")
+            click("보관함 열기")
+            awaitText("여행 준비")
             openScreen("준비물 열기", "체크 상태와 항목 순서는 기기에 저장됩니다.")
             awaitText("준비 완료 1 / 4")
             awaitText("멀티탭")
             capture("17-checklist-dark")
             device.pressBack()
-            awaitText("경비 열기")
-            openScreen("경비 열기", "예산 설정·변경")
+            awaitText("경비·정산 열기")
+            openScreen("경비·정산 열기", "예산 설정·변경")
             awaitText("예산 현황")
             capture("18-expenses-dark")
             device.pressBack()
-            awaitText("경비 열기")
+            awaitText("경비·정산 열기")
             device.pressBack()
             awaitText("TripCanvas")
             click("설정", By.desc("설정"))
@@ -736,20 +759,22 @@ class TripCanvas2CScreenshotTest {
             click("제주 주말 여행")
             awaitText("여행 한눈에")
             capture("21a-workspace-overview-dark-font160")
-            awaitText("작업 도구")
+            click("보관함 열기")
+            awaitText("여행 준비")
             capture("21b-workspace-tools-dark-font160")
-            awaitText("경비 열기")
+            click("요약 열기")
+            awaitText("경비·정산 열기")
             capture("21-workspace-dark-font160")
-            click("일정 열기")
+            click("일정·지도 열기")
             awaitText("여행 일정")
             click("11/20 금")
             awaitText("11월 20일 · 금요일")
             val dateHeading = device.findObject(By.text("11월 20일 · 금요일"))
-            val mapAction = device.findObject(By.text("지도에서 보기"))
+            val mapAction = device.findObject(By.desc("지도 보기"))
             assertTrue(
-                "160% 글꼴에서 지도 버튼이 날짜 제목 아래에 있어야 합니다.",
+                "160% 글꼴에서 고정 지도 전환 버튼이 날짜 제목을 가리면 안 됩니다.",
                 dateHeading != null && mapAction != null &&
-                    dateHeading.visibleBounds.bottom <= mapAction.visibleBounds.top
+                    mapAction.visibleBounds.bottom <= dateHeading.visibleBounds.top
             )
             capture("21c-schedule-dark-font160-top")
             awaitText("공항 도착")
@@ -760,7 +785,8 @@ class TripCanvas2CScreenshotTest {
             capture("21e-schedule-menu-dark-font160")
             device.pressBack()
             device.pressBack()
-            awaitText("작업 도구")
+            click("보관함 열기")
+            awaitText("여행 준비")
             openScreen("준비물 열기", "체크 상태와 항목 순서는 기기에 저장됩니다.")
             awaitText("준비 완료 1 / 4")
             awaitText("여권")
@@ -769,8 +795,8 @@ class TripCanvas2CScreenshotTest {
             capture("22a-checklist-menu-dark-font160")
             device.pressBack()
             device.pressBack()
-            awaitText("경비 열기")
-            openScreen("경비 열기", "예산 설정·변경")
+            awaitText("경비·정산 열기")
+            openScreen("경비·정산 열기", "예산 설정·변경")
             awaitText("예산 현황")
             capture("23-expenses-dark-font160")
         }
@@ -813,6 +839,7 @@ class TripCanvas2CScreenshotTest {
 
             awaitText("제주 주말 여행")
             click("제주 주말 여행")
+            click("일정·지도 열기")
             openPlaceList()
             awaitText("제주국제공항")
             awaitText("좌표 등록됨")
@@ -821,6 +848,7 @@ class TripCanvas2CScreenshotTest {
             navigator.clickVisible(By.text("새 장소 만들기"), "새 장소 만들기", "장소 정보")
             awaitText("장소 정보")
             capture("p02-place-create-light")
+            click("좌표 입력·수정")
             assertFormFieldPair("위도", "경도", expectHorizontal = normalFormUsesColumns(scenario))
             capture("p02a-place-coordinates-light")
             awaitText("장소 정보")
@@ -844,7 +872,7 @@ class TripCanvas2CScreenshotTest {
             awaitText(placeName)
             assertTrue(runBlocking { database.backupDao().snapshot().places.any { it.id == saved.id } })
             navigator.clickVisible(By.desc("상세: $placeName"), "장소 상세", "장소 상세")
-            awaitText("좌표 없음 · 지도 핀 미표시")
+            awaitText("지도에 표시할 위치가 없어요. 일정에는 그대로 사용할 수 있어요.")
             capture("p05-place-detail-light")
             navigator.clickVisible(By.text("장소 편집"), "장소 편집", "장소 정보")
             awaitText("장소 정보")
@@ -854,9 +882,11 @@ class TripCanvas2CScreenshotTest {
             device.pressBack()
             awaitText("여행 장소")
             device.pressBack()
-            awaitText("작업 도구")
-            awaitText("일정 열기")
-            navigator.clickVisible(By.desc("일정 열기"), "일정 열기", "일정 추가")
+            awaitText("여행 일정")
+            device.pressBack()
+            awaitText("여행 한눈에")
+            awaitText("일정·지도 열기")
+            navigator.clickVisible(By.desc("일정·지도 열기"), "일정·지도 열기", "일정 추가")
             awaitText("일정 추가")
             navigator.clickVisible(By.text("일정 추가"), "일정 추가", "일정 정보")
             awaitText("일정 정보")
@@ -865,7 +895,7 @@ class TripCanvas2CScreenshotTest {
             device.pressBack()
             awaitText("여행 일정")
             device.pressBack()
-            awaitText("작업 도구")
+            awaitText("여행 한눈에")
             device.pressBack()
             awaitText("내 여행")
 
@@ -875,8 +905,8 @@ class TripCanvas2CScreenshotTest {
             scenario.recreate()
             awaitText("내 여행")
             click("제주 주말 여행")
-            awaitText("일정 열기")
-            navigator.clickVisible(By.desc("일정 열기"), "일정 열기", "일정 추가")
+            awaitText("일정·지도 열기")
+            navigator.clickVisible(By.desc("일정·지도 열기"), "일정·지도 열기", "일정 추가")
             awaitText("일정 추가")
             navigator.clickVisible(By.text("일정 추가"), "일정 추가", "일정 정보")
             awaitText("일정 정보")
@@ -890,6 +920,7 @@ class TripCanvas2CScreenshotTest {
             awaitText("새 장소 만들기")
             navigator.clickVisible(By.text("새 장소 만들기"), "새 장소 만들기", "장소 정보")
             awaitText("장소 정보")
+            click("좌표 입력·수정")
             assertFormFieldPair("위도", "경도", expectHorizontal = false)
             capture("p07b-place-coordinates-dark-font160")
             device.pressBack()
@@ -919,9 +950,11 @@ class TripCanvas2CScreenshotTest {
             }
             awaitText(placeName)
             capture("p09-schedule-place-linked-dark-font160")
-            navigator.clickVisible(By.text("장소 연결 해제"), "장소 연결 해제", "장소 미선택")
+            val noLinkedPlace = "저장한 장소를 고르거나 새로 추가하세요."
+            navigator.clickVisible(By.text("장소 연결 해제"), "장소 연결 해제")
+            awaitText(noLinkedPlace)
             scenario.recreate()
-            awaitText("장소 미선택")
+            awaitText(noLinkedPlace)
             capture("p09a-schedule-place-unlinked-after-recreate")
             navigator.clickVisible(By.text("장소 선택·추가"), "장소 선택·추가", "장소 연결")
             awaitText("장소 검색")
@@ -1005,6 +1038,37 @@ class TripCanvas2CScreenshotTest {
     }
 
     @Test
+    fun upcomingTripLeadsToUnfinishedPacking() {
+        val start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(7)
+        runBlocking {
+            val snapshot = database.backupDao().snapshot()
+            val upcoming = snapshot.trips.single().copy(
+                startDate = start.toString(), endDate = start.plusDays(2).toString()
+            )
+            database.backupDao().replaceAll(snapshot.copy(
+                trips = listOf(upcoming),
+                itineraries = snapshot.itineraries.map { it.copy(date = start.toString()) },
+                expenses = snapshot.expenses.map {
+                    it.copy(occurredAtLocal = start.toString() + it.occurredAtLocal.substring(10))
+                }
+            ))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText("제주 주말 여행")
+            awaitText("지출 KRW 12,500")
+            capture("s01-home-upcoming")
+            click("제주 주말 여행")
+            awaitText("준비물 2개 남음")
+            awaitText("준비물 확인")
+            capture("s03-workspace-upcoming")
+            click("준비물 확인")
+            awaitText("준비 완료 1 / 3")
+            device.pressBack()
+            awaitText("여행 한눈에")
+        }
+    }
+
+    @Test
     fun captureLiveMemoriesAndReportFromRealAndroidUi() {
         val today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString()
         val visitNote = "QA visit note"
@@ -1031,14 +1095,17 @@ class TripCanvas2CScreenshotTest {
                 if (imeVisible) device.pressBack()
             }
             awaitText("제주 주말 여행")
+            awaitText("오늘 일정 바로가기")
+            capture("s01-home-active")
             navigator.clickVisible(By.text("오늘 일정 바로가기"), "오늘 일정 바로가기", "오늘의 일정")
             awaitText(today)
             device.pressBack()
             awaitText("제주 주말 여행")
             click("제주 주말 여행")
-            awaitText("오늘 보기")
-            awaitText("작업 도구")
-            navigator.clickVisible(By.desc("오늘의 여행 열기"), "오늘의 여행 열기", "오늘의 일정")
+            awaitText("오늘의 여행")
+            awaitText("여행 한눈에")
+            capture("s03-workspace-active")
+            navigator.clickVisible(By.text("오늘의 여행"), "오늘의 여행", "오늘의 일정")
             awaitText(today)
             awaitText("Day 1 / 1")
             awaitText("방문 완료 0 / 1")
@@ -1052,7 +1119,8 @@ class TripCanvas2CScreenshotTest {
                 )
             }
             awaitText("현지 숙소")
-            assertTrue("오늘 화면에 예약번호가 노출됐습니다.", !device.hasObject(By.text("QA-HIDDEN-REF")))
+            assertTrue("오늘 화면에 예약번호가 노출됐습니다.", !device.hasObject(By.textContains("QA-HIDDEN-REF")) &&
+                !device.hasObject(By.descContains("QA-HIDDEN-REF")))
             navigator.clickVisible(By.text("예약 상세·편집"), "예약 상세·편집", "예약 정보")
             awaitText("현지 시각  18:15")
             device.pressBack()
@@ -1114,7 +1182,8 @@ class TripCanvas2CScreenshotTest {
             awaitText("방문 완료 1 / 1")
             assertEquals(1, runBlocking { database.backupDao().snapshot().visits.size })
             device.pressBack()
-            awaitText("작업 도구")
+            click("보관함 열기")
+            awaitText("여행 준비")
             navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 요약")
             awaitText("여행 기간: 1일")
             awaitText("실제 방문: 1건")
@@ -1191,6 +1260,7 @@ class TripCanvas2CScreenshotTest {
             click("취소")
             awaitText("첨부 포함 암호화 백업 내보내기")
             capture("s09-backup-media-format")
+            click("고급 옵션 · 평문 JSON")
             awaitText("평문 JSON 내보내기")
             capture("s10-backup-plain-format")
             awaitText("첨부 포함 백업 선택 및 검증")
@@ -1378,6 +1448,8 @@ class TripCanvas2CScreenshotTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 awaitText("제주 주말 여행")
                 click("제주 주말 여행")
+                click("보관함 열기")
+                awaitText("여행 준비")
                 awaitText("여행 기록 열기")
                 navigator.clickVisible(By.desc("여행 기록 열기"), "여행 기록 열기", "새 기록")
                 awaitText("QA photo record")
@@ -1410,7 +1482,7 @@ class TripCanvas2CScreenshotTest {
                     )
                 }
                 device.pressBack()
-                awaitText("작업 도구")
+                awaitText("여행 준비")
                 navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 요약")
                 awaitText("대표 기록 사진")
                 awaitText("여행 기록 사진", By.desc("여행 기록 사진"))

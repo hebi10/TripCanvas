@@ -60,7 +60,7 @@ fun TripPlaceDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
                 ) {
                     val coords = if (current.latitude == null || current.longitude == null) {
-                        "좌표 없음 · 지도 핀 미표시"
+                        "지도에 표시할 위치가 없어요. 일정에는 그대로 사용할 수 있어요."
                     } else "위도 " + current.latitude + " · 경도 " + current.longitude
                     Text(coords, color = palette.textSecondary)
                     val source = current.provider
@@ -79,17 +79,12 @@ fun TripPlaceDetailScreen(
                     } else {
                         Text("직접 등록한 장소", color = palette.textSecondary)
                     }
-                    TripPrimaryButton(
-                        label = "지도에서 보기",
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onMap,
-                        enabled = current.latitude != null && current.longitude != null
-                    )
-                    TripSecondaryButton(
-                        label = "장소 편집",
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onEdit
-                    )
+                    if (current.latitude != null && current.longitude != null) {
+                        TripPrimaryButton("지도에서 보기", onMap, Modifier.fillMaxWidth())
+                        TripSecondaryButton("장소 편집", onEdit, Modifier.fillMaxWidth())
+                    } else {
+                        TripPrimaryButton("장소 편집", onEdit, Modifier.fillMaxWidth())
+                    }
                 }
             }
             TripSectionHeading("연결된 일정 " + schedules.size + "개")
@@ -105,7 +100,11 @@ fun TripPlaceDetailScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.textPrimary
                         )
-                        Text(if (item.confirmed) "확정" else "후보", color = palette.textSecondary)
+                    Text(
+                        listOfNotNull(item.startTime ?: "시간 미정", if (item.confirmed) "확정" else "후보",
+                            "중요".takeIf { item.important }).joinToString(" · "),
+                        color = palette.textSecondary
+                    )
                         TripSecondaryButton("일정 편집", onClick = { onSchedule(item.id) })
                     }
                 }

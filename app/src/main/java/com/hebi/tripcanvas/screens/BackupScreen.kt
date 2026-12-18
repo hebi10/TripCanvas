@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -80,7 +81,7 @@ fun BackupScreen(
     val scope = rememberCoroutineScope()
     val p = TripDesign.palette
     val existing by remember(tripRepository) { tripRepository.trips }
-        .collectAsState(initial = emptyList())
+        .collectAsState(initial = null)
     var pending by remember { mutableStateOf<TripBackupSnapshot?>(null) }
     var pendingCheckpoint by remember { mutableStateOf<RestoreCheckpoint?>(null) }
     var checkpointAvailable by remember { mutableStateOf(false) }
@@ -88,6 +89,9 @@ fun BackupScreen(
     var cleanupMediaDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var warnPlaintext by remember { mutableStateOf(false) }
+    val feedback = remember { BringIntoViewRequester() }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var exportDialog by remember { mutableStateOf(false) }
     var sourceError by remember { mutableStateOf<String?>(null) }
@@ -358,45 +362,65 @@ fun BackupScreen(
         )
     }
 
+    if (warnPlaintext) {
+        TripConfirmDialog(
+            title = "암호화 없이 저장할까요?",
+            message = "예약 확인번호, 동행자 정보와 개인 메모를 누구나 읽을 수 있습니다. " +
+                "사진과 예약 문서 원본, 기기별 파일 주소는 제외됩니다.",
+            confirmLabel = "평문 파일 저장 계속",
+            onConfirm = {
+                warnPlaintext = false
+                exportPicker.launch("TripCanvas_backup_" + LocalDate.now().toString() + ".json")
+            },
+            onDismiss = { warnPlaintext = false }
+        )
+    }
+
     TripPageFrame(title = "백업·복원", onBack = { if (!busy) onBack() }, contentSpacing = TripSpacing.md) {
         TripSectionHeading(
             title = "로컬 데이터 백업",
-            supportingText = "1단계 · 여행 데이터를 보호하여 내보냅니다. 암호화 백업을 권장합니다."
+            supportingText = existing?.let { "현재 기기의 여행 ${it.size}개 · 모든 여행을 한 파일에 저장합니다." }
+                ?: "기기에 저장된 여행을 확인하고 있어요."
         )
         TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(TripSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
             ) {
+                TripSectionHeading(
+                    title = "여행 데이터만",
+                    supportingText = "암호화 백업(.tcb) · 사진과 예약 문서 원본은 제외됩니다."
+                )
                 Text(
-                    "현재 기기의 여행 " + existing.size + "개",
-                    style = MaterialTheme.typography.titleMedium,
+                    "데이터 형식 v${TripBackupCodec.VERSION} · 최대 ${TripBackupCodec.MAX_BYTES / 1024 / 1024}MiB",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textSecondary
+                )
+                Text(
+                    "비밀번호를 잊으면 복원할 수 없어요.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = p.textPrimary
                 )
-                Text(
-                    "여행 데이터 형식 v" + TripBackupCodec.VERSION +
-                        " · 최대 " + (TripBackupCodec.MAX_BYTES / 1024 / 1024) + "MB",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary
-                )
-                Text(
-                    "암호화 백업은 비밀번호를 알아야 복원할 수 있습니다. 비밀번호를 잊으면 복구할 수 없습니다. " +
-                        "평문 JSON은 예약 확인번호·동행자 정보가 노출될 수 있으므로 안전하게 보관하세요.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary
-                )
-                TripSectionHeading(title = "데이터만 암호화 (.tcb)")
                 TripPrimaryButton(
                     label = "암호화 백업 내보내기",
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { exportDialog = true }
                 )
-                TripSectionHeading(title = "첨부 포함 암호화 (.tcm)")
+            }
+        }
+        TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(TripSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+            ) {
+                TripSectionHeading(
+                    title = "사진·문서 원본 포함",
+                    supportingText = "첨부 포함 암호화 백업(.tcm) · 여행 데이터와 사진, 예약 문서 원본을 함께 저장합니다."
+                )
                 Text(
-                    "첨부 포함 암호화 백업(.tcm)은 사진·예약 문서의 실제 원본을 포함합니다. " +
-                        "전체 여행에서 최대 100개, 개별 10MiB, 원본 합계 20MiB이며 열 수 없는 원본이 있으면 저장하지 않습니다. " +
-                        "첨부 포함 백업 복원에서 원본과 연결 정보를 다시 복구할 수 있습니다.",
+                    "전체 여행에서 원본 1~100개 · 파일당 10MiB 이하 · 합계 20MiB 이하\n" +
+                        "하나라도 열 수 없으면 저장을 멈춥니다. 먼저 해당 파일을 다시 연결해 주세요.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textSecondary
                 )
@@ -430,41 +454,43 @@ fun BackupScreen(
                         }
                     }
                 )
-                TripSectionHeading(title = "평문 JSON (.json)")
-                Text("사진·예약 첨부 원본과 기기별 파일 주소는 제외됩니다. 복원 후 사진을 다시 연결할 수 있습니다. 개인정보가 포함된 평문 파일은 안전하게 보관하세요.",
-                    style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                TripSecondaryButton(
-                    label = "평문 JSON 내보내기",
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        exportPicker.launch(
-                            "TripCanvas_backup_" + LocalDate.now().toString() + ".json"
-                        )
-                    }
-                )
+            }
+        }
+        TripSecondaryButton(
+            label = if (advanced) "고급 옵션 접기" else "고급 옵션 · 평문 JSON",
+            onClick = { advanced = !advanced },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (advanced) {
+            TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(TripSpacing.md), verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+                    TripSectionHeading(
+                        title = "평문 JSON (.json)",
+                        supportingText = "암호화되지 않아 예약번호와 개인 메모가 노출될 수 있어요. " +
+                            "사진·예약 문서 원본과 기기별 파일 주소는 제외돼요."
+                    )
+                    TripSecondaryButton(
+                        label = "평문 JSON 내보내기",
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { warnPlaintext = true }
+                    )
+                }
             }
         }
         TripSectionHeading(
             title = "백업 복원",
-            supportingText = "2단계 · 파일 내용을 미리 검증한 뒤 전체 데이터 교체를 최종 승인합니다."
+            supportingText = "파일을 선택하고 검증하는 동안 기존 여행은 그대로 유지됩니다."
         )
         TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(TripSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
             ) {
-                Text(
-                    "복원을 승인하면 현재 기기의 여행·장소·일정·경비·예산·준비물·동행자·예약이 " +
-                        "백업 파일 내용으로 교체됩니다. 교체 직전에 현재 데이터의 안전 백업을 저장하고 검증합니다.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textPrimary
-                )
-                Text(
-                    "기존 JSON 및 .tcb 백업은 원본 파일을 포함하지 않습니다. .tcm 첨부 포함 백업은 아래 전용 버튼으로 복원합니다. " +
-                        "파일 선택이나 검증만으로 기존 데이터는 바뀌지 않습니다.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary
+                TripSectionHeading(
+                    title = "1. 파일 선택",
+                    supportingText = "여행 데이터는 .tcb 또는 JSON, 원본 포함 백업은 .tcm을 선택하세요."
                 )
                 TripSecondaryButton(
                     label = "백업 파일 선택 및 검증",
@@ -482,11 +508,18 @@ fun BackupScreen(
                     enabled = !busy,
                     onClick = { mediaImportPicker.launch(arrayOf("application/octet-stream", "*/*")) }
                 )
+                TripSectionHeading(
+                    title = "2. 내용과 교체 범위 확인",
+                    supportingText = "파일을 검증한 뒤 여행과 자료 개수를 확인합니다. .tcb와 JSON에는 원본이 없습니다."
+                )
+                TripSectionHeading(
+                    title = "3. 이 기기의 모든 여행 교체",
+                    supportingText = "마지막 확인 후 현재 상태의 안전 백업을 저장하고 검증합니다. " +
+                        "성공한 경우에만 모든 여행과 연결된 데이터를 교체합니다."
+                )
                 Text(
-                    "복원한 원본은 앱 전용 저장소에 복사합니다. 같은 기기의 안전 백업이 참조하는 파일도 유지하며 " +
-                        "복원 파일 저장 한도는 200MB입니다. 사용하지 않는 복원 파일은 아래에서 정리할 수 있으며 앱 제거 또는 앱 데이터 삭제 시 사라집니다.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary
+                    "복원한 원본은 앱 저장소에 최대 200MB까지 보관합니다. 앱이나 앱 데이터를 지우면 사라집니다.",
+                    style = MaterialTheme.typography.bodySmall, color = p.textSecondary
                 )
             }
         }
@@ -505,9 +538,9 @@ fun BackupScreen(
                     color = p.textPrimary
                 )
                 Text(
-                    "안전 백업은 같은 기기에서만 이용할 수 있습니다. 다음 복원 시 최신 복원 직전 상태로 교체되며, " +
-                        "현재 여행을 삭제해도 안전 백업은 남을 수 있으므로 이 화면에서 별도로 삭제하세요. " +
-                        "앱 데이터 삭제·앱 제거 시 사라집니다. 사진·예약 문서 원본은 포함하지 않고 연결 정보만 보존합니다.",
+                    "이 기기에서만 복구할 수 있습니다. 원본은 제외하고 연결 정보만 보관합니다. " +
+                        "여행을 삭제해도 남을 수 있으며 다음 복원 때 교체됩니다. " +
+                        "앱이나 앱 데이터를 지우면 사라집니다.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textSecondary
                 )
@@ -525,30 +558,41 @@ fun BackupScreen(
                         onClick = { deleteCheckpointDialog = true }
                     )
                 }
-                TripSecondaryButton(
-                    label = "사용하지 않는 복원 파일 정리",
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
-                    onClick = { cleanupMediaDialog = true }
-                )
             }
         }
-        if (busy) TripLoadingState("파일을 처리하는 중")
-        status?.let {
-            Text(
-                it,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
-                color = p.textPrimary
-            )
-        }
-        error?.let {
-            TripErrorState(
-                title = "백업·복원 오류",
-                description = it,
-                onRetry = { error = null },
-                actionLabel = "닫기"
-            )
+        TripSectionHeading(
+            title = "복원 파일 관리",
+            supportingText = "현재 여행이나 안전 백업에서 사용 중인 파일과 외부 원본은 유지합니다."
+        )
+        TripSecondaryButton(
+            label = "사용하지 않는 복원 파일 정리",
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            onClick = { cleanupMediaDialog = true }
+        )
+        if (busy || status != null || error != null) {
+            Column(Modifier.fillMaxWidth().bringIntoViewRequester(feedback)) {
+                if (busy) TripLoadingState("파일을 처리하는 중")
+                status?.let {
+                    Text(
+                        it,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textPrimary
+                    )
+                }
+                error?.let {
+                    TripErrorState(
+                        title = "백업·복원 오류",
+                        description = it,
+                        onRetry = { error = null },
+                        actionLabel = "닫기"
+                    )
+                }
+            }
+            LaunchedEffect(status, error, busy) {
+                if (!busy && (status != null || error != null)) feedback.bringIntoView()
+            }
         }
     }
 
@@ -623,7 +667,7 @@ fun BackupScreen(
                 "건, 사진·예약 원본 " + request.preview.media.size + "개.\n\n" +
                 "현재 여행 데이터 전체를 교체합니다. 기존 상태를 안전 백업에 저장한 후에만 진행하며, " +
                 "첨부 원본은 앱 전용 저장소에 새로 복사합니다. 진행하시겠습니까?",
-            confirmLabel = if (busy) "복원 중" else "전체 교체 및 첨부 복원",
+            confirmLabel = if (busy) "복원 중" else "모든 여행 교체 및 첨부 복원",
             destructive = true,
             enabled = !busy,
             onDismiss = {
@@ -679,10 +723,10 @@ fun BackupScreen(
                 "개, 동행자 " + snapshot.participants.size +
                 "명, 분담 " + snapshot.shares.size +
                 "건, 예약 " + snapshot.bookings.size + "건.\n\n" +
-                "현재 기기의 여행 " + existing.size + "개 및 연결된 데이터를 모두 " +
+                "이 기기에서 " + (existing?.let { "여행 ${it.size}개" } ?: "모든 여행") + " 및 연결된 데이터를 모두 " +
                 "교체합니다. 교체 직전의 현재 상태를 기기 내부 안전 백업으로 저장합니다. " +
                 "기존 안전 백업 1개는 새 상태로 교체되며 원본 첨부 파일은 복구하지 않습니다. 진행하시겠습니까?",
-            confirmLabel = if (busy) "복원 중" else if (checkpoint == null) "전체 교체 및 복원" else "안전 백업 복구",
+            confirmLabel = if (busy) "복원 중" else if (checkpoint == null) "모든 여행 교체" else "안전 백업 복구",
             destructive = true,
             enabled = !busy,
             onDismiss = {
@@ -751,7 +795,7 @@ private fun BackupPasswordDialog(
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.medium,
         containerColor = palette.surface,
         title = { Text(if (exporting) "암호화 백업 비밀번호 설정" else "암호화 백업 비밀번호 입력") },
         text = {

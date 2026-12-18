@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripProgressRulesTest {
+    @Test fun checklistPercentageUsesOneRoundedValueForAllSurfaces() {
+        assertNull(checklistCompletionPercent(0, 0))
+        assertEquals(67, checklistCompletionPercent(8, 12))
+        assertEquals(33, checklistCompletionPercent(1, 3))
+        assertEquals(13, checklistCompletionPercent(1, 8))
+        assertEquals(100, checklistCompletionPercent(3, 3))
+        assertEquals(0, checklistCompletionPercent(-1, 3))
+    }
+
     @Test fun checklistEmptyAndCompletedCases() {
         assertEquals(0f, checklistCompletionFraction(0, 0), 0f)
         assertEquals(0f, checklistCompletionFraction(0, 3), 0f)

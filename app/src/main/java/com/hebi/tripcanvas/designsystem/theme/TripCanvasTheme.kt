@@ -32,47 +32,36 @@ fun TripCanvasTheme(
 ) {
     val dark = isTripDarkMode(mode)
     val palette = if (dark) DarkTripPalette else LightTripPalette
-    val scheme = if (dark) {
-        darkColorScheme(
-            primary = palette.primaryAction,
-            onPrimary = palette.onPrimaryAction,
-            primaryContainer = palette.surfaceSubtle,
-            onPrimaryContainer = palette.textPrimary,
-            secondary = palette.textSecondary,
-            onSecondary = palette.background,
-            background = palette.background,
-            onBackground = palette.textPrimary,
-            surface = palette.surface,
-            onSurface = palette.textPrimary,
-            surfaceVariant = palette.surfaceSubtle,
-            onSurfaceVariant = palette.textSecondary,
-            outline = palette.outline,
-            outlineVariant = palette.outline,
-            surfaceTint = palette.surface,
-            error = palette.error,
-            onError = palette.background
-        )
-    } else {
-        lightColorScheme(
-            primary = palette.primaryAction,
-            onPrimary = palette.onPrimaryAction,
-            primaryContainer = palette.surfaceSubtle,
-            onPrimaryContainer = palette.textPrimary,
-            secondary = palette.textSecondary,
-            onSecondary = palette.background,
-            background = palette.background,
-            onBackground = palette.textPrimary,
-            surface = palette.surface,
-            onSurface = palette.textPrimary,
-            surfaceVariant = palette.surfaceSubtle,
-            onSurfaceVariant = palette.textSecondary,
-            outline = palette.outline,
-            outlineVariant = palette.outline,
-            surfaceTint = palette.surface,
-            error = palette.error,
-            onError = palette.background
-        )
-    }
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val scheme = base.copy(
+        primary = palette.primaryAction,
+        onPrimary = palette.onPrimaryAction,
+        primaryContainer = palette.primaryTint,
+        onPrimaryContainer = palette.primaryAction,
+        secondary = palette.primaryAction,
+        onSecondary = palette.onPrimaryAction,
+        secondaryContainer = palette.primaryTint,
+        onSecondaryContainer = palette.primaryAction,
+        background = palette.background,
+        onBackground = palette.textPrimary,
+        surface = palette.surface,
+        onSurface = palette.textPrimary,
+        surfaceContainerLowest = palette.surface,
+        surfaceContainerLow = palette.surface,
+        surfaceContainer = palette.surface,
+        surfaceContainerHigh = palette.surfaceSubtle,
+        surfaceContainerHighest = palette.surfaceSubtle,
+        surfaceVariant = palette.surfaceSubtle,
+        onSurfaceVariant = palette.textSecondary,
+        outline = palette.fieldOutline,
+        outlineVariant = palette.outline,
+        surfaceTint = palette.surface,
+        inverseSurface = palette.textPrimary,
+        inverseOnSurface = palette.surface,
+        inversePrimary = if (dark) LightTripPalette.primaryAction else DarkTripPalette.primaryAction,
+        error = palette.error,
+        onError = palette.surface
+    )
     CompositionLocalProvider(LocalTripPalette provides palette) {
         MaterialTheme(
             colorScheme = scheme,

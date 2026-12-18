@@ -3,7 +3,9 @@ package com.hebi.tripcanvas.designsystem.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -30,7 +32,7 @@ fun TripPrimaryButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = TripSizes.minimumTouchTarget),
         enabled = enabled,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.small,
         contentPadding = PaddingValues(horizontal = TripSpacing.md, vertical = TripSpacing.sm),
         colors = ButtonDefaults.buttonColors(
             containerColor = p.primaryAction,
@@ -55,11 +57,12 @@ fun TripSecondaryButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = TripSizes.minimumTouchTarget),
         enabled = enabled,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, p.outline),
         contentPadding = PaddingValues(horizontal = TripSpacing.md, vertical = TripSpacing.sm),
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = p.textPrimary,
+            containerColor = p.surface,
+            contentColor = p.primaryAction,
             disabledContentColor = p.textSecondary
         )
     ) {
@@ -82,11 +85,14 @@ fun TripChoiceChip(
         enabled = enabled,
         label = { Text(label, style = MaterialTheme.typography.labelLarge) },
         modifier = modifier.heightIn(min = TripSizes.minimumTouchTarget),
-        shape = RectangleShape,
+        shape = CircleShape,
+        leadingIcon = if (selected) {
+            { Icon(TripIcons.Check, contentDescription = null, tint = p.onPrimaryAction) }
+        } else null,
         border = if (selected) null else BorderStroke(1.dp, p.outline),
         colors = FilterChipDefaults.filterChipColors(
             containerColor = p.surface,
-            labelColor = p.textSecondary,
+            labelColor = p.textPrimary,
             selectedContainerColor = p.primaryAction,
             selectedLabelColor = p.onPrimaryAction
         )

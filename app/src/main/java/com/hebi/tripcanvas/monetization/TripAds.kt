@@ -2,6 +2,13 @@ package com.hebi.tripcanvas.monetization
 
 import android.app.Activity
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.LoadAdError
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -71,9 +78,17 @@ fun TripHomeBanner(canRequestAds: Boolean, billingResolved: Boolean, adFree: Boo
             setAdSize(AdSize.BANNER)
         }
     }
+    var loaded by remember(adView) { mutableStateOf(false) }
     DisposableEffect(adView) {
+        adView.adListener = object : AdListener() {
+            override fun onAdLoaded() { loaded = true }
+            override fun onAdFailedToLoad(error: LoadAdError) { loaded = false }
+        }
         adView.loadAd(AdRequest.Builder().build())
         onDispose { adView.destroy() }
     }
-    AndroidView(factory = { adView }, modifier = Modifier.fillMaxWidth())
+    AndroidView(
+        factory = { adView },
+        modifier = Modifier.fillMaxWidth().height(if (loaded) AdSize.BANNER.height.dp else 0.dp)
+    )
 }

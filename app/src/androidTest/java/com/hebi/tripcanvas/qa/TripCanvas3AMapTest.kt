@@ -89,9 +89,13 @@ class TripCanvas3AMapTest {
                 awaitText("제주 장소 여행")
                 capture("01-home-light")
                 click("제주 장소 여행")
-                awaitText("지도 열기")
+                awaitText("일정·지도 열기")
                 capture("02-workspace-light")
-                click("지도 열기")
+                click("일정·지도 열기")
+                awaitText("여행 일정")
+                awaitText("11/11 수")
+                navigator.clickVisible(By.desc("지도 보기"), "지도 보기", "여행 지도")
+                click("전체")
                 awaitText("여행 지도")
                 awaitRenderedMapPins(scenario)
                 assertOverviewPinsInsideMap(
@@ -186,8 +190,8 @@ class TripCanvas3AMapTest {
                 awaitText("좌표 없음 · 지도 핀 제외")
                 capture("06a-map-places-without-coordinates")
                 selectMapPlaceFromList("제주도청")
-                awaitText("지도 선택 · 제주도청")
                 assertMapCentered(scenario, 33.4888, 126.4975)
+                awaitText("지도 선택 · 제주도청")
                 capture("06b-map-second-place-camera-focused")
                 val previousMap = AtomicReference<MapView?>(null)
                 val previousStyle = AtomicReference<org.maplibre.android.maps.Style?>(null)
@@ -239,13 +243,13 @@ class TripCanvas3AMapTest {
                 device.pressBack()
                 awaitText("여행 지도")
                 device.pressBack()
-                awaitText("지도 열기")
+                awaitText("여행 한눈에")
 
                 runBlocking {
                     tripPreferencesRepository(context).saveThemeMode(TripThemeMode.Dark)
                 }
-                awaitText("지도 열기")
-                click("지도 열기")
+                awaitText("일정·지도 열기")
+                click("일정·지도 열기")
                 awaitText("여행 지도")
                 capture("08-map-dark")
                 device.executeShellCommand("settings put system font_scale 1.6")
@@ -436,7 +440,7 @@ class TripCanvas3AMapTest {
             "지도에서 선택: $placeName",
             "지도 선택됨: $placeName"
         )
-        repeat(12) {
+        repeat(16) { step ->
             dismissLauncherAnr()
             for (label in options) {
                 if (device.hasObject(By.text(label))) {
@@ -444,7 +448,7 @@ class TripCanvas3AMapTest {
                     return
                 }
             }
-            if (!scrollPage(Direction.DOWN)) return@repeat
+            scrollPage(if (step < 8) Direction.DOWN else Direction.UP)
         }
         val dir = evidenceDir()
         device.takeScreenshot(File(dir, "99-selection-failure.png"))

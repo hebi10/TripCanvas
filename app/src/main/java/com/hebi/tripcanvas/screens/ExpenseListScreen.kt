@@ -1,11 +1,16 @@
 package com.hebi.tripcanvas.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,18 +22,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.heightIn
-import com.hebi.tripcanvas.designsystem.tokens.TripSizes
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ExpenseEntity
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
+import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
@@ -38,14 +45,19 @@ import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripTextField
-import com.hebi.tripcanvas.designsystem.responsive.TripAdaptiveContainer
-import com.hebi.tripcanvas.designsystem.responsive.TripWindowWidth
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
+import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.ExpenseCategory
-import com.hebi.tripcanvas.domain.calculateExpenseTotals
+import com.hebi.tripcanvas.domain.ExpenseTotals
 import com.hebi.tripcanvas.domain.budgetUsageProgress
+import com.hebi.tripcanvas.domain.calculateExpenseTotals
+import com.hebi.tripcanvas.domain.convertedMinor
+import com.hebi.tripcanvas.domain.displayMinor
 import com.hebi.tripcanvas.domain.displayMoney
+import com.hebi.tripcanvas.domain.validCurrency
+import com.hebi.tripcanvas.domain.validateExchangeRate
 import com.hebi.tripcanvas.domain.validateMoney
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.math.BigDecimal
@@ -53,6 +65,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+// A missing conversion can also mean the amount cannot fit in the settlement's minor units.
+internal fun ExpenseEntity.exceedsSettlementRange(baseCurrency: String): Boolean {
+    if (validCurrency(currencyCode) == null || validCurrency(baseCurrency) == null) return false
+    if (currencyCode != baseCurrency) {
+        val rate = rateToBaseDecimal ?: return false
+        val date = rateDate ?: return false
+        if (baseCurrencyCode != baseCurrency || rateSource.isNullOrBlank()) return false
+        if (runCatching { validateExchangeRate(rate, date) }.isFailure) return false
+    }
+    return convertedMinor(this, baseCurrency, rateToBaseDecimal) == null
+}
 
 private sealed interface ExpenseListState {
     data object Loading : ExpenseListState
@@ -79,9 +103,9 @@ fun ExpenseListScreen(
     var working by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ExpenseEntity?>(null) }
-    var showBudgetEditor by remember { mutableStateOf(false) }
-    var budgetInput by remember { mutableStateOf("") }
-    var budgetCurrency by remember { mutableStateOf("") }
+    var showBudgetEditor by rememberSaveable(tripId) { mutableStateOf(false) }
+    var budgetInput by rememberSaveable(tripId) { mutableStateOf("") }
+    var budgetCurrency by rememberSaveable(tripId) { mutableStateOf("") }
     var budgetError by remember { mutableStateOf<String?>(null) }
 
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
@@ -96,7 +120,7 @@ fun ExpenseListScreen(
         .collectAsState(initial = null)
     val savedPlaces by remember(places, tripId) { places.observePlaces(tripId) }
         .collectAsState(initial = emptyList())
-    val placeNames = savedPlaces.associate { it.id to it.name }
+    val placeNames = remember(savedPlaces) { savedPlaces.associate { it.id to it.name } }
 
     fun submit(action: suspend () -> Unit) {
         if (working) return
@@ -118,6 +142,17 @@ fun ExpenseListScreen(
     TripPageFrame(
         title = "예산·경비",
         onBack = onBack,
+        trailingActions = {
+            TextButton(onClick = onParticipants, enabled = !working) {
+                Text("동행자 관리")
+            }
+        },
+        viewSwitcher = {
+            TripViewSwitch(
+                firstLabel = "지출 내역", secondLabel = "동행자 정산",
+                secondSelected = false, onFirst = {}, onSecond = onSettlement
+            )
+        },
         contentSpacing = TripSpacing.sm,
         bottomAction = {
             TripPrimaryButton(label = "지출 추가", modifier = Modifier.fillMaxWidth(),
@@ -140,8 +175,20 @@ fun ExpenseListScreen(
                     onRetry = { refresh++ }
                 )
                 is ExpenseListState.Ready -> {
-                    val totals = calculateExpenseTotals(result.expenses, current.currencyCode)
-                    val activeBudget = budget?.takeIf { it.currencyCode == current.currencyCode }
+                    val totals = remember(result.expenses, current.currencyCode) {
+                        calculateExpenseTotals(result.expenses, current.currencyCode)
+                    }
+                    val portions = remember(result.expenses, totals) {
+                        expenseBreakdown(result.expenses, totals)
+                    }
+                    val outsideRange = remember(result.expenses, totals) {
+                        if (totals.unconvertedByCurrency.isEmpty()) emptySet() else result.expenses.asSequence()
+                            .filter { it.currencyCode in totals.unconvertedByCurrency }
+                            .filter { it.exceedsSettlementRange(totals.baseCurrency) }
+                            .map { it.id }.toSet()
+                    }
+                    val savedBudget = budget
+                    val activeBudget = savedBudget?.takeIf { it.currencyCode == current.currencyCode }
                     val remaining = activeBudget?.let {
                         BigDecimal(it.amountDecimal).subtract(totals.baseSpent)
                     }
@@ -161,23 +208,26 @@ fun ExpenseListScreen(
                         ) + " 초과"
                         else -> displayMoney(remaining.toPlainString(), current.currencyCode) + " 남음"
                     }
-                    TripSectionHeading(title = "예산 현황")
                     TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.padding(TripSpacing.sm),
+                            modifier = Modifier.padding(TripSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("지출 합계", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = p.textSecondary)
-                                TextButton(onClick = {
+                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                                Text("예산 현황", Modifier.padding(vertical = TripSpacing.sm),
+                                    style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                                TextButton(enabled = !working, onClick = {
                                     budgetCurrency = current.currencyCode
                                     budgetInput = activeBudget?.amountDecimal.orEmpty()
                                     budgetError = null
+                                    actionError = null
                                     showBudgetEditor = true
                                 }, modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)) {
-                                    Text("예산 설정·변경", color = p.textPrimary)
+                                    Text("예산 설정·변경", color = p.primaryAction)
                                 }
                             }
+                            Text("지출 합계", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                             Text(spentValue, style = MaterialTheme.typography.headlineMedium, color = p.textPrimary)
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -208,7 +258,7 @@ fun ExpenseListScreen(
                                     }
                                     TripProgressIndicator(
                                         progress = usage.fraction,
-                                        description = "예산 사용률 ${usage.percentage}" +
+                                        description = "예산 $budgetValue 중 $spentValue 사용 · ${usage.percentage}" +
                                             if (usage.overBudget) " · 예산 초과" else "",
                                         warning = usage.overBudget
                                     )
@@ -224,36 +274,26 @@ fun ExpenseListScreen(
                                     color = p.textSecondary
                                 )
                             }
-                            if (budget != null && activeBudget == null) {
+                            if (savedBudget != null && activeBudget == null) {
                                 Text(
                                     "기존 예산 " + displayMoney(
-                                        budget!!.amountDecimal, budget!!.currencyCode
+                                        savedBudget.amountDecimal, savedBudget.currencyCode
                                     ) + " · 현재 기본 통화와 달라 비교하지 않습니다.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = p.textSecondary
                                 )
                             }
-                            Text("환산 가능한 지출만 합산합니다.",
-                                style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                         }
                     }
                     if (totals.unconvertedByCurrency.isNotEmpty()) {
-                        TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(TripSpacing.xs), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                                Text("환산 필요", style = MaterialTheme.typography.titleSmall, color = p.warning)
-                                Text("환율 없는 지출은 합계·예산에서 제외합니다.",
-                                    style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                                totals.unconvertedByCurrency.forEach { (code, amount) ->
-                                    Text(displayMoney(amount.toPlainString(), code),
-                                        style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                                }
-                            }
-                        }
+                        PendingConversions(
+                            totals = totals, items = result.expenses, enabled = !working,
+                            outsideRange = outsideRange, onSplit = onSplit, onEdit = onEdit
+                        )
                     }
-                     TripSectionHeading(
-                        title = "지출 " + result.expenses.size + "건",
-                        supportingText = "날짜별 내역 · 환율 스냅샷과 분담 상태는 지출별로 관리합니다."
-                    )
+                    if (portions.size > 1) {
+                        CategoryBreakdown(portions, totals.baseCurrency, spentValue)
+                    }
                     if (result.expenses.isEmpty()) {
                         TripEmptyState(
                             title = "기록한 지출이 없습니다",
@@ -261,89 +301,39 @@ fun ExpenseListScreen(
                             actionLabel = null
                         )
                     } else {
-                        result.expenses.groupBy { it.occurredAtLocal.substringBefore("T") }
-                            .forEach { (date, rows) ->
-                                Text(
-                                    date,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = p.textPrimary
-                                )
-                                rows.forEach { item ->
-                                    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                                        Column(
-                                            modifier = Modifier.padding(TripSpacing.sm),
-                                            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                                        ) {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                                                    Text(ExpenseCategory.valueOf(item.category).label,
-                                                        style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                                                    Text(item.occurredAtLocal.substringAfter("T").take(5),
-                                                        style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                                                }
-                                                Text(displayMoney(item.amountDecimal, item.currencyCode),
-                                                    modifier = Modifier.weight(1f),
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                                    style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                                            }
-                                            item.placeId?.let(placeNames::get)?.let { place ->
-                                                Text(place, color = p.textSecondary)
-                                            }
-                                            if (item.note.isNotEmpty()) {
-                                                Text(item.note, color = p.textSecondary)
-                                            }
-                                            if (item.rateToBaseDecimal != null) {
-                                                Text(
-                                                    "환율 " + item.rateToBaseDecimal +
-                                                        " · " + item.rateDate.orEmpty() +
-                                                        " · " + item.rateSource.orEmpty(),
-                                                    color = p.textSecondary
-                                                )
-                                            } else if (item.currencyCode != current.currencyCode) {
-                                                Text("환산 필요", color = p.textSecondary)
-                                            }
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                                                TextButton(onClick = { onSplit(item.id) },
-                                                    modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)) {
-                                                    Text("환율·분담", color = p.textPrimary)
-                                                }
-                                                TextButton(onClick = { onEdit(item.id) },
-                                                    modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)) {
-                                                    Text("편집", color = p.textPrimary)
-                                                }
-                                                TextButton(onClick = { deleteTarget = item },
-                                                    modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)) {
-                                                    Text("삭제", color = p.error)
-                                                }
-                                            }
-                                        }
+                        val days = remember(result.expenses) {
+                            result.expenses.groupBy { it.occurredAtLocal.substringBefore("T") }
+                        }
+                        days.forEach { (date, rows) ->
+                            TripSectionHeading(title = date + " · " + rows.size + "건")
+                            TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(horizontal = TripSpacing.md)) {
+                                    rows.forEachIndexed { index, item ->
+                                        if (index > 0) TripDivider()
+                                        ExpenseListRow(
+                                            item = item,
+                                            place = item.placeId?.let(placeNames::get),
+                                            baseCurrency = current.currencyCode,
+                                            outsideRange = item.id in outsideRange,
+                                            enabled = !working,
+                                            onSplit = { onSplit(item.id) },
+                                            onEdit = { onEdit(item.id) },
+                                            onDelete = { actionError = null; deleteTarget = item }
+                                        )
                                     }
                                 }
                             }
+                        }
                     }
                 }
             }
-            if (actionError != null) {
+            if (actionError != null && !showBudgetEditor && deleteTarget == null) {
                 TripErrorState(
                     title = "경비 저장 오류",
                     description = requireNotNull(actionError),
                     onRetry = { actionError = null }
                 )
             }
-            TripSectionHeading(
-                title = "동행자·정산",
-                supportingText = "참가자 관리와 비용 정산은 별도로 확인할 수 있습니다."
-            )
-            TripSecondaryButton(
-                label = "동행자 정산",
-                onClick = onSettlement,
-                modifier = Modifier.fillMaxWidth()
-            )
-            TripSecondaryButton(
-                label = "동행자 관리",
-                onClick = onParticipants,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 
@@ -354,20 +344,25 @@ fun ExpenseListScreen(
             onDismissRequest = { if (!working) showBudgetEditor = false },
             title = { Text("총예산 · " + budgetCurrency) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                ) {
                     TripTextField(
                         value = budgetInput,
                         onValueChange = { budgetInput = it; budgetError = null },
                         label = "총예산",
                         supportingText = budgetError ?: "기본 통화의 양수 금액",
-                        isError = budgetError != null
+                        isError = budgetError != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     Text(
                         if (currencyChanged) "기본 통화가 바뀌었습니다. 예산 편집을 다시 열어 주세요."
                         else "예산이 다른 통화로 저장되어 있어도 기존 값을 자동 환산하지 않습니다.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = p.textSecondary
+                        color = if (currencyChanged) p.warning else p.textSecondary
                     )
+                    actionError?.let { Text(it, color = p.error) }
                     if (budget != null) {
                         TripSecondaryButton(
                             label = "예산 해제",
@@ -399,7 +394,7 @@ fun ExpenseListScreen(
                     Text("취소", color = p.textSecondary)
                 }
             },
-            shape = RectangleShape,
+            shape = MaterialTheme.shapes.medium,
             containerColor = p.surface
         )
     }
@@ -408,9 +403,11 @@ fun ExpenseListScreen(
         TripConfirmDialog(
             title = "지출 삭제",
             message = displayMoney(item.amountDecimal, item.currencyCode) +
-                " 지출을 삭제하시겠습니까? 삭제 후에는 복원할 백업이 없다면 되돌릴 수 없습니다.",
+                " 지출을 삭제하시겠습니까? 백업이 없으면 되돌릴 수 없습니다." +
+                if (actionError == null) "" else " 삭제하지 못했습니다. 다시 시도해 주세요.",
             confirmLabel = "지출 삭제",
             destructive = true,
+            enabled = !working,
             onConfirm = {
                 submit {
                     repository.delete(tripId, item.id)
@@ -436,15 +433,186 @@ private fun ExpenseSummaryMetric(
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = p.textSecondary
         )
         Text(
             value,
             style = MaterialTheme.typography.titleMedium,
-            color = if (warning) p.warning else p.textPrimary,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
+            color = if (warning) p.warning else p.textPrimary
         )
+    }
+}
+
+@Composable
+private fun PendingConversions(
+    totals: ExpenseTotals,
+    items: List<ExpenseEntity>,
+    enabled: Boolean,
+    outsideRange: Set<String>,
+    onSplit: (String) -> Unit,
+    onEdit: (String) -> Unit
+) {
+    val p = TripDesign.palette
+    var selected by rememberSaveable(totals.baseCurrency) { mutableStateOf<String?>(null) }
+    val pending = remember(items, totals.baseCurrency) {
+        items.filter { convertedMinor(it, totals.baseCurrency, it.rateToBaseDecimal) == null }
+            .groupBy { it.currencyCode }
+    }
+    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(TripSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
+            Text(
+                if (outsideRange.isEmpty()) "환산 필요" else "금액 확인 필요",
+                style = MaterialTheme.typography.titleSmall, color = p.warning
+            )
+            Text(
+                if (outsideRange.isEmpty()) "지출 합계와 예산에서 제외했어요. 금액을 눌러 환율을 확인해 주세요."
+                else "정산 범위를 넘는 지출 ${outsideRange.size}건을 포함해 아래 금액은 합계와 예산에서 제외했어요. 통화별로 금액과 환율을 확인해 주세요.",
+                style = MaterialTheme.typography.bodyMedium, color = p.textSecondary
+            )
+            totals.unconvertedByCurrency.forEach { (code, amount) ->
+                val targets = pending[code].orEmpty()
+                val expanded = selected == code
+                TripSecondaryButton(
+                    label = displayMoney(amount.toPlainString(), code) + " · " +
+                        if (expanded) "접기" else "${targets.size}건 확인",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = enabled,
+                    onClick = { selected = if (expanded) null else code }
+                )
+                if (expanded) {
+                    targets.forEach { item ->
+                        val editAmount = item.id in outsideRange
+                        TextButton(
+                            onClick = { if (editAmount) onEdit(item.id) else onSplit(item.id) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = TripSizes.minimumTouchTarget),
+                            enabled = enabled
+                        ) {
+                            Text(
+                                item.occurredAtLocal.replace("T", " ").take(16) + " · " +
+                                    ExpenseCategory.valueOf(item.category).label + " · " +
+                                    displayMoney(item.amountDecimal, item.currencyCode) +
+                                    if (editAmount) " 금액 편집" else " 환율 입력"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryBreakdown(parts: List<ExpensePortion>, currencyCode: String, total: String) {
+    val p = TripDesign.palette
+    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(TripSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
+            Text("분류별 지출", style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+            parts.forEach { part ->
+                val amount = displayMoney(part.amount.toPlainString(), currencyCode)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                ) {
+                    Text(part.label + " · " + part.percentage, style = MaterialTheme.typography.bodyMedium,
+                        color = p.textSecondary)
+                    Text(amount, style = MaterialTheme.typography.labelLarge, color = p.textPrimary)
+                }
+                TripProgressIndicator(
+                    progress = part.fraction,
+                    description = "${part.label} · $total 중 $amount · ${part.percentage}"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpenseListRow(
+    item: ExpenseEntity,
+    place: String?,
+    baseCurrency: String,
+    outsideRange: Boolean,
+    enabled: Boolean,
+    onSplit: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val p = TripDesign.palette
+    val category = ExpenseCategory.valueOf(item.category).label
+    val time = item.occurredAtLocal.substringAfter("T").take(5)
+    val linkedPlace = place?.takeIf { it.isNotBlank() }
+    Column(
+        modifier = Modifier.padding(vertical = TripSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+    ) {
+        ExpenseAmountLine(
+            title = linkedPlace ?: category,
+            amount = displayMoney(item.amountDecimal, item.currencyCode)
+        )
+        Text(
+            if (linkedPlace == null) time else "$category · $time",
+            style = MaterialTheme.typography.bodyMedium,
+            color = p.textSecondary
+        )
+        if (item.note.isNotBlank()) {
+            Text(item.note, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+        }
+        if (outsideRange) {
+            Text(
+                "정산 범위 초과 · 지출 합계에서 제외",
+                style = MaterialTheme.typography.bodyMedium, color = p.warning
+            )
+        } else if (item.currencyCode != baseCurrency) {
+            val converted = remember(item, baseCurrency) {
+                convertedMinor(item, baseCurrency, item.rateToBaseDecimal)
+            }
+            Text(
+                if (converted == null) "환산 필요 · 지출 합계에서 제외" else
+                    displayMinor(converted, baseCurrency) + " · 환율 " + item.rateToBaseDecimal +
+                        " · " + item.rateDate.orEmpty() + " · " + item.rateSource.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (converted == null) p.warning else p.textSecondary
+            )
+        }
+        val touch = Modifier.heightIn(min = TripSizes.minimumTouchTarget)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
+            if (!outsideRange || item.currencyCode != baseCurrency) {
+                TextButton(onClick = onSplit, enabled = enabled, modifier = touch) { Text("환율·분담") }
+            }
+            TextButton(onClick = onEdit, enabled = enabled, modifier = touch) { Text("편집", color = p.textPrimary) }
+            TextButton(onClick = onDelete, enabled = enabled, modifier = touch) { Text("삭제", color = p.error) }
+        }
+    }
+}
+
+@Composable
+internal fun ExpenseAmountLine(title: String, amount: String) {
+    val p = TripDesign.palette
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val largeText = LocalDensity.current.fontScale >= 1.4f
+        if (maxWidth < 280.dp || largeText || amount.length > 14 || title.length > 16) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                Text(amount, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                Text(amount, textAlign = TextAlign.End, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+            }
+        }
     }
 }

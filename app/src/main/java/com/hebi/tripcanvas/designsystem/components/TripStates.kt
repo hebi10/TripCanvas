@@ -1,12 +1,13 @@
 package com.hebi.tripcanvas.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -112,7 +113,7 @@ fun TripOfflineNotice(
     Surface(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = p.surfaceSubtle,
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, p.outline)
     ) {
         Text(
@@ -138,7 +139,10 @@ fun TripConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { Text(message, style = MaterialTheme.typography.bodyLarge) },
+        text = {
+            Text(message, modifier = Modifier.verticalScroll(rememberScrollState()),
+                style = MaterialTheme.typography.bodyLarge)
+        },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
@@ -157,7 +161,7 @@ fun TripConfirmDialog(
                 Text("취소", color = p.textSecondary)
             }
         },
-        shape = RectangleShape,
+        shape = MaterialTheme.shapes.large,
         containerColor = p.surface
     )
 }

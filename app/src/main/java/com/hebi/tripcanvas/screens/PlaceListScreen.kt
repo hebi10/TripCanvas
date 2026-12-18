@@ -31,6 +31,8 @@ import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
+import com.hebi.tripcanvas.designsystem.components.TripStatusTag
+import com.hebi.tripcanvas.designsystem.components.TripStatusTone
 import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
@@ -115,8 +117,7 @@ fun PlaceListScreen(
             supportingText = listOfNotNull(
                 trip?.title,
                 if (selectionMode) "일정에 연결할 장소를 선택하세요."
-                else if (onExternalSearch == null) "이 여행에 저장한 장소를 검색합니다. 새 장소는 직접 등록해 주세요."
-                else "저장한 장소를 검색하거나 직접 등록할 수 있습니다."
+                else "여행에 저장한 이름과 주소, 메모를 검색할 수 있어요."
             ).joinToString("\n")
         )
         TripTextField(
@@ -150,8 +151,12 @@ fun PlaceListScreen(
                 if (filtered.isEmpty()) {
                     TripEmptyState(
                         title = if (search.isBlank()) "저장한 장소가 없습니다" else "검색 결과가 없습니다",
-                        description = "새 장소를 직접 등록할 수 있습니다."
+                        description = if (search.isBlank()) "이름만 입력해도 일정에 연결할 수 있어요."
+                            else "다른 이름이나 주소로 검색해 보세요."
                     )
+                    if (search.isNotBlank()) {
+                        TripSecondaryButton(label = "검색 지우기", onClick = { search = "" })
+                    }
                 }
                 filtered.forEach { place ->
                     TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
@@ -163,11 +168,11 @@ fun PlaceListScreen(
                             if (place.address.isNotBlank()) {
                                 Text(place.address, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                             }
-                            Text(
-                                if (place.latitude != null && place.longitude != null) "좌표 등록됨" else "좌표 없음",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = p.textSecondary
-                            )
+                            if (place.latitude != null && place.longitude != null) {
+                                TripStatusTag("좌표 등록됨", TripStatusTone.Accent)
+                            } else {
+                                TripStatusTag("좌표 없음")
+                            }
                             Text(
                                 place.provider?.let { "출처: $it" } ?: "직접 등록한 장소",
                                 style = MaterialTheme.typography.bodySmall,

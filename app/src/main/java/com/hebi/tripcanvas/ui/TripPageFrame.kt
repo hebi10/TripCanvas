@@ -44,6 +44,7 @@ fun TripPageFrame(
     bottomAction: (@Composable ColumnScope.() -> Unit)? = null,
     contentSpacing: Dp = TripSpacing.lg,
     compactHeader: Boolean = false,
+    viewSwitcher: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = TripDesign.palette
@@ -79,7 +80,7 @@ fun TripPageFrame(
                     }
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = if (compactHeader) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                         color = palette.textPrimary,
                         modifier = Modifier.weight(1f),
                         maxLines = 2,
@@ -87,7 +88,15 @@ fun TripPageFrame(
                     )
                     trailingActions()
                 }
-                TripDivider()
+                if (viewSwitcher != null) {
+                    Box(
+                        Modifier.widthIn(max = TripSizes.maximumContentWidth).fillMaxWidth()
+                            .align(Alignment.CenterHorizontally)
+                            .padding(start = horizontalGutter, end = horizontalGutter, bottom = TripSpacing.xs)
+                    ) { viewSwitcher() }
+                } else {
+                    TripDivider()
+                }
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.TopCenter

@@ -25,6 +25,7 @@ import com.hebi.tripcanvas.data.local.PlaceEntity
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
+import com.hebi.tripcanvas.designsystem.components.TripOptionalFields
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripTextField
@@ -112,7 +113,7 @@ fun PlaceFormScreen(
             else -> {
                 TripSectionHeading(
                     title = "장소 정보",
-                    supportingText = "이름만으로 일정에 연결할 수 있습니다. 지도에 핀을 표시하려면 위도와 경도를 함께 입력하세요."
+                    supportingText = "이름만 입력해도 일정에 연결할 수 있어요."
                 )
                 TripTextField(
                     value = input.name,
@@ -136,39 +137,49 @@ fun PlaceFormScreen(
                     isError = errors.containsKey(PlaceField.Note),
                     singleLine = false
                 )
-                TripSectionHeading(title = "좌표 · 선택 사항")
-                val latitudeField: @Composable (Modifier) -> Unit = { modifier ->
-                    TripTextField(
-                        modifier = modifier,
-                        value = input.latitude,
-                        onValueChange = { input = input.copy(latitude = it); errors = emptyMap() },
-                        label = "위도",
-                        placeholder = "예: 37.5547",
-                        supportingText = errors[PlaceField.Latitude],
-                        isError = errors.containsKey(PlaceField.Latitude)
-                    )
-                }
-                val longitudeField: @Composable (Modifier) -> Unit = { modifier ->
-                    TripTextField(
-                        modifier = modifier,
-                        value = input.longitude,
-                        onValueChange = { input = input.copy(longitude = it); errors = emptyMap() },
-                        label = "경도",
-                        placeholder = "예: 126.9706",
-                        supportingText = errors[PlaceField.Longitude],
-                        isError = errors.containsKey(PlaceField.Longitude)
-                    )
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth >= 360.dp && LocalDensity.current.fontScale < 1.3f) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                            latitudeField(Modifier.weight(1f))
-                            longitudeField(Modifier.weight(1f))
-                        }
+                TripOptionalFields(
+                    title = "지도 좌표",
+                    summary = if (input.latitude.isBlank() && input.longitude.isBlank()) {
+                        "지도에 핀을 표시할 때만 위도와 경도를 입력하세요."
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-                            latitudeField(Modifier.fillMaxWidth())
-                            longitudeField(Modifier.fillMaxWidth())
+                        "위도 ${input.latitude.ifBlank { "미입력" }} · 경도 ${input.longitude.ifBlank { "미입력" }}"
+                    },
+                    expandLabel = "좌표 입력·수정",
+                    hasError = PlaceField.Latitude in errors || PlaceField.Longitude in errors
+                ) {
+                    val latitudeField: @Composable (Modifier) -> Unit = { modifier ->
+                        TripTextField(
+                            modifier = modifier,
+                            value = input.latitude,
+                            onValueChange = { input = input.copy(latitude = it); errors = emptyMap() },
+                            label = "위도",
+                            placeholder = "예: 37.5547",
+                            supportingText = errors[PlaceField.Latitude],
+                            isError = errors.containsKey(PlaceField.Latitude)
+                        )
+                    }
+                    val longitudeField: @Composable (Modifier) -> Unit = { modifier ->
+                        TripTextField(
+                            modifier = modifier,
+                            value = input.longitude,
+                            onValueChange = { input = input.copy(longitude = it); errors = emptyMap() },
+                            label = "경도",
+                            placeholder = "예: 126.9706",
+                            supportingText = errors[PlaceField.Longitude],
+                            isError = errors.containsKey(PlaceField.Longitude)
+                        )
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxWidth >= 360.dp && LocalDensity.current.fontScale < 1.3f) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                                latitudeField(Modifier.weight(1f))
+                                longitudeField(Modifier.weight(1f))
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+                                latitudeField(Modifier.fillMaxWidth())
+                                longitudeField(Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
