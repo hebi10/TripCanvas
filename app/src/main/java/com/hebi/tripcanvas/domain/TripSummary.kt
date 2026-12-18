@@ -89,6 +89,16 @@ internal fun todayFocus(
     }
 }
 
+internal fun completedTripFocus(
+    confirmationFingerprint: String?,
+    calculate: () -> SettlementSummary
+): TripSummaryFocus = try {
+    completedFocus(calculate(), confirmationFingerprint)
+} catch (_: ArithmeticException) {
+    // An individual participant's total can overflow even when each allocation is valid.
+    TripSummaryFocus(TripSummaryAction.Settlement, "정산 금액 확인 필요", "지출 금액과 환율을 확인해 주세요.")
+}
+
 internal fun completedFocus(
     settlement: SettlementSummary?,
     confirmationFingerprint: String?

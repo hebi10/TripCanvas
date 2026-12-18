@@ -78,6 +78,13 @@ class TripSummaryTest {
         assertEquals("다음 일정 · 시간 미정", focus(item.copy(startTime = null)).detail)
     }
 
+    @Test fun overflowInParticipantsTotalsStillOffersSettlementReview() {
+        val review = completedTripFocus("previous") { throw ArithmeticException("long overflow") }
+        assertEquals(TripSummaryAction.Settlement, review.action)
+        assertEquals("정산 금액 확인 필요", review.heading)
+        assertEquals(TripSummaryAction.Report, completedTripFocus(settlement.fingerprint) { settlement }.action)
+    }
+
     @Test fun completedTripRequiresUnresolvedSharedCostsBeforeLeadingWithSettlement() {
         assertEquals(TripSummaryAction.Report, completedFocus(null, null).action)
         val solo = settlement.copy(balances = settlement.balances.take(1), transfers = emptyList(), unallocated = 1)

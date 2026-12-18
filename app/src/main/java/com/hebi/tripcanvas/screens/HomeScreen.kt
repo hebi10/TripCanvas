@@ -334,11 +334,22 @@ private fun TripListCard(
                         style = if (entry.featured) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                         color = p.textPrimary
                     )
-                    if (destination.isNotEmpty()) {
-                        Text(destination, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                    }
-                    if (!entry.featured && entry.phase == TripPhase.Upcoming) {
-                        Text(trip.summaryTiming(now), style = MaterialTheme.typography.labelMedium, color = p.primaryAction)
+                    if (destination.isNotEmpty() || !entry.featured) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                        ) {
+                            if (destination.isNotEmpty()) {
+                                Text(destination, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                            }
+                            if (!entry.featured) {
+                                Text(
+                                    trip.summaryTiming(now),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (entry.phase == TripPhase.Completed) p.textSecondary else p.primaryAction
+                                )
+                            }
+                        }
                     }
                     Text(dates, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                 }

@@ -62,6 +62,7 @@ import com.hebi.tripcanvas.domain.TripSummaryFocus
 import com.hebi.tripcanvas.domain.calculateExpenseTotals
 import com.hebi.tripcanvas.domain.calculateSettlement
 import com.hebi.tripcanvas.domain.completedFocus
+import com.hebi.tripcanvas.domain.completedTripFocus
 import com.hebi.tripcanvas.domain.phase
 import com.hebi.tripcanvas.domain.preparationFocus
 import com.hebi.tripcanvas.domain.summaryTiming
@@ -299,8 +300,10 @@ private fun observeSummary(
     val money = if (phase == TripPhase.Completed && finance != null) {
         combine(entries, finance.participants(id), finance.shares(id), finance.confirmation(id)) {
                 costs, people, shares, confirmation ->
-            val settlement = calculateSettlement(currency, people, costs, shares)
-            SummaryMoney(calculateExpenseTotals(costs, currency), completedFocus(settlement, confirmation?.fingerprint))
+            val review = completedTripFocus(confirmation?.fingerprint) {
+                calculateSettlement(currency, people, costs, shares)
+            }
+            SummaryMoney(calculateExpenseTotals(costs, currency), review)
         }
     } else {
         entries.map { SummaryMoney(calculateExpenseTotals(it, currency), completedFocus(null, null)) }

@@ -275,8 +275,9 @@ class TripCanvas2CScreenshotTest {
                 awaitText("여행 한눈에")
                 click("보관함 열기")
                 awaitText("여행 준비")
-                navigator.clickVisible(By.desc(editor), editor, editor)
-                navigator.clickVisible(By.text("여행지 문장"), "여행지 문장", "일본어")
+                navigator.clickVisible(By.desc(editor), editor)
+                awaitText("여행지 문장", By.desc("여행지 문장 보기"))
+                navigator.clickVisible(By.desc("여행지 문장 보기"), "여행지 문장", "일본어")
                 navigator.clickVisible(By.text("일본어"), "일본어")
                 val phrase = "すみません、駅はどこですか？"
                 navigator.clickVisible(By.textContains(phrase), phrase)
@@ -296,7 +297,8 @@ class TripCanvas2CScreenshotTest {
                 navigator.clickVisible(By.desc("일정·지도 열기"), "일정·지도 열기", "11/21 토")
                 navigator.clickVisible(By.text("11/21 토"), "11/21 토", secondDayTitle)
                 navigator.clickVisible(By.desc("일정 더보기"), "일정 더보기", editor)
-                navigator.clickVisible(By.text(editor), editor, "여행지 문장")
+                navigator.clickVisible(By.text(editor), editor)
+                awaitText("여행지 문장", By.desc("여행지 문장 보기"))
                 awaitText("날짜 선택  2026-11-21")
                 awaitText(secondDayTitle, By.textContains(secondDayTitle))
                 assertTrue(
@@ -948,9 +950,11 @@ class TripCanvas2CScreenshotTest {
             }
             awaitText(placeName)
             capture("p09-schedule-place-linked-dark-font160")
-            navigator.clickVisible(By.text("장소 연결 해제"), "장소 연결 해제", "장소 미선택")
+            val noLinkedPlace = "저장한 장소를 고르거나 새로 추가하세요."
+            navigator.clickVisible(By.text("장소 연결 해제"), "장소 연결 해제")
+            awaitText(noLinkedPlace)
             scenario.recreate()
-            awaitText("장소 미선택")
+            awaitText(noLinkedPlace)
             capture("p09a-schedule-place-unlinked-after-recreate")
             navigator.clickVisible(By.text("장소 선택·추가"), "장소 선택·추가", "장소 연결")
             awaitText("장소 검색")
@@ -1034,6 +1038,37 @@ class TripCanvas2CScreenshotTest {
     }
 
     @Test
+    fun upcomingTripLeadsToUnfinishedPacking() {
+        val start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(7)
+        runBlocking {
+            val snapshot = database.backupDao().snapshot()
+            val upcoming = snapshot.trips.single().copy(
+                startDate = start.toString(), endDate = start.plusDays(2).toString()
+            )
+            database.backupDao().replaceAll(snapshot.copy(
+                trips = listOf(upcoming),
+                itineraries = snapshot.itineraries.map { it.copy(date = start.toString()) },
+                expenses = snapshot.expenses.map {
+                    it.copy(occurredAtLocal = start.toString() + it.occurredAtLocal.substring(10))
+                }
+            ))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText("제주 주말 여행")
+            awaitText("지출 KRW 12,500")
+            capture("s01-home-upcoming")
+            click("제주 주말 여행")
+            awaitText("준비물 2개 남음")
+            awaitText("준비물 확인")
+            capture("s03-workspace-upcoming")
+            click("준비물 확인")
+            awaitText("준비 완료 1 / 3")
+            device.pressBack()
+            awaitText("여행 한눈에")
+        }
+    }
+
+    @Test
     fun captureLiveMemoriesAndReportFromRealAndroidUi() {
         val today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString()
         val visitNote = "QA visit note"
@@ -1060,6 +1095,8 @@ class TripCanvas2CScreenshotTest {
                 if (imeVisible) device.pressBack()
             }
             awaitText("제주 주말 여행")
+            awaitText("오늘 일정 바로가기")
+            capture("s01-home-active")
             navigator.clickVisible(By.text("오늘 일정 바로가기"), "오늘 일정 바로가기", "오늘의 일정")
             awaitText(today)
             device.pressBack()
@@ -1067,6 +1104,7 @@ class TripCanvas2CScreenshotTest {
             click("제주 주말 여행")
             awaitText("오늘의 여행")
             awaitText("여행 한눈에")
+            capture("s03-workspace-active")
             navigator.clickVisible(By.text("오늘의 여행"), "오늘의 여행", "오늘의 일정")
             awaitText(today)
             awaitText("Day 1 / 1")
