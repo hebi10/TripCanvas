@@ -42,6 +42,9 @@ import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
 import com.hebi.tripcanvas.data.local.PlaceEntity
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
+import com.hebi.tripcanvas.designsystem.components.TripLoadingState
+import com.hebi.tripcanvas.designsystem.components.TripStatusTone
+import java.time.LocalDate
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
@@ -99,7 +102,8 @@ fun TripMapScreen(
     onPlace: (String) -> Unit,
     onSchedule: (String) -> Unit,
     onTimeline: (() -> Unit)? = null,
-    onDateChanged: (String) -> Unit = {}
+    onDateChanged: (String) -> Unit = {},
+    onFocusChanged: ((String) -> Unit)? = null
 ) {
     val p = TripDesign.palette
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
@@ -115,10 +119,13 @@ fun TripMapScreen(
     fun selectDate(date: String) {
         if (onTimeline == null) standaloneDate = date else onDateChanged(date)
     }
-    var selectedId by rememberSaveable(tripId) {
+    var localFocus by rememberSaveable(tripId) {
         mutableStateOf(initialPlaceId.takeUnless { it == "all" }.orEmpty())
     }
-    val dates = (schedules.map { it.date } + listOfNotNull(selectedDate.takeUnless { it == "all" })).distinct().sorted()
+    val selectedId = if (onFocusChanged == null) localFocus else initialPlaceId
+    fun focusPlace(id: String) {
+        if (onFocusChanged == null) localFocus = id else onFocusChanged(id)
+    }
     val dateItems = schedules.filter { selectedDate == "all" || it.date == selectedDate }
     val selectedPlaces = dateItems.mapNotNull { it.placeId }.toSet()
     val visiblePlaces = if (selectedDate == "all") savedPlaces
@@ -139,7 +146,7 @@ fun TripMapScreen(
     LaunchedEffect(visiblePlaces, selectedId, selectionReady) {
         if (selectionReady) {
             val retained = retainedMapPlaceSelection(selectedId, visiblePlaces.map { it.id })
-            if (retained != selectedId) selectedId = retained
+            if (retained != selectedId) focusPlace(retained)
         }
     }
 
@@ -156,14 +163,25 @@ fun TripMapScreen(
             }
         }
     ) {
-        if (trip == null) {
-            TripEmptyState("여행 정보를 확인하는 중", "잠시 후 다시 확인해 주세요.")
+        if (trip == null || !selectionReady || schedulesResult == null) {
+            TripLoadingState("여행과 저장 장소를 불러오는 중")
         } else {
+            val start = LocalDate.parse(requireNotNull(trip).startDate)
+            val end = LocalDate.parse(requireNotNull(trip).endDate)
+            val pivot = if (selectedDate == "all") {
+                LocalDate.now(java.time.ZoneId.of(requireNotNull(trip).timeZoneId)).coerceIn(start, end)
+            } else {
+                runCatching { LocalDate.parse(selectedDate) }.getOrDefault(start).coerceIn(start, end)
+            }
+            val dates = visibleScheduleDates(start, end, pivot).map { it.toString() }
             TripSectionHeading(
                 title = requireNotNull(trip).title,
                 supportingText = "저장한 장소 · 날짜별 일정"
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+            ) {
                 TripChoiceChip("전체", selectedDate == "all", onClick = { selectDate("all") })
                 dates.forEach { date ->
                     TripChoiceChip(
@@ -172,6 +190,14 @@ fun TripMapScreen(
                         onClick = { selectDate(date) }
                     )
                 }
+            }
+            if (scheduleUsesDatePicker(start, end)) {
+                TripDateField(
+                    label = "다른 날짜 선택", date = pivot.toString(), error = null,
+                    onDateSelected = { date ->
+                        selectDate(LocalDate.parse(date).coerceIn(start, end).toString())
+                    }
+                )
             }
             Text(
                 "선택 날짜 " + (if (selectedDate == "all") "전체" else selectedDate) +
@@ -189,7 +215,7 @@ fun TripMapScreen(
                             pins = pins,
                             selectedId = selectedId,
                             mapHeight = compactMapHeight,
-                            onPinClick = { selectedId = it }
+                            onPinClick = { focusPlace(it) }
                         )
                         Text("핀 구분: 확정 일정 / 후보 일정 / 저장 장소. 좌표가 없는 장소는 목록에서 확인합니다.",
                             style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
@@ -209,7 +235,7 @@ fun TripMapScreen(
                             visiblePlaces = visiblePlaces,
                             dateItems = dateItems,
                             selectedId = selectedId,
-                            onFocusPlace = { selectedId = it },
+                            onFocusPlace = { focusPlace(it) },
                             onPlace = onPlace,
                             onSchedule = onSchedule
                         )
@@ -232,7 +258,7 @@ fun TripMapScreen(
                                     pins = pins,
                                     selectedId = selectedId,
                                     mapHeight = 470.dp,
-                                    onPinClick = { selectedId = it }
+                                    onPinClick = { focusPlace(it) }
                                 )
                                 Text("핀 구분: 확정 일정 / 후보 일정 / 저장 장소. 좌표가 없는 장소는 목록에서 확인합니다.",
                                     style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
@@ -256,7 +282,7 @@ fun TripMapScreen(
                                     visiblePlaces = visiblePlaces,
                                     dateItems = dateItems,
                                     selectedId = selectedId,
-                                    onFocusPlace = { selectedId = it },
+                                    onFocusPlace = { focusPlace(it) },
                                     onPlace = onPlace,
                                     onSchedule = onSchedule
                                 )
@@ -304,7 +330,7 @@ private fun TripMapSelectedPlace(
             modifier = Modifier.padding(TripSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
-            TripStatusTag("선택한 장소")
+            TripStatusTag("선택한 장소", TripStatusTone.Accent)
             Text(
                 "지도 선택 · " + place.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -341,7 +367,7 @@ private fun TripMapPlacesPane(
     ) {
         TripSectionHeading(
             title = "장소 " + visiblePlaces.size + "개",
-            supportingText = "해당 날짜의 연결 장소만 표시합니다."
+            supportingText = "좌표가 없는 장소도 목록에서 확인할 수 있어요."
         )
         if (visiblePlaces.isEmpty()) {
             TripEmptyState(
@@ -367,7 +393,7 @@ private fun TripMapPlacesPane(
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
                     if (selectedId == place.id) {
-                        TripStatusTag("선택한 장소")
+                        TripStatusTag("선택한 장소", TripStatusTone.Accent)
                     }
                     Text(
                         place.name,

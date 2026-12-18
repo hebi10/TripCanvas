@@ -1,26 +1,34 @@
 package com.hebi.tripcanvas.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.platform.LocalContext
-import com.hebi.tripcanvas.data.ocr.ReceiptOcrService
-import com.hebi.tripcanvas.domain.ocr.ReceiptSuggestion
-import com.hebi.tripcanvas.domain.ocr.ReceiptSuggestionParser
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,17 +37,21 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ExpenseEntity
+import com.hebi.tripcanvas.data.ocr.ReceiptOcrService
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
@@ -53,8 +65,10 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.ExpenseCategory
 import com.hebi.tripcanvas.domain.ExpenseField
 import com.hebi.tripcanvas.domain.ExpenseInput
-import com.hebi.tripcanvas.domain.toInput
+import com.hebi.tripcanvas.domain.ocr.ReceiptSuggestion
+import com.hebi.tripcanvas.domain.ocr.ReceiptSuggestionParser
 import com.hebi.tripcanvas.domain.requiresAllocationReset
+import com.hebi.tripcanvas.domain.toInput
 import com.hebi.tripcanvas.domain.validateExpense
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.LocalDateTime
@@ -132,7 +146,8 @@ fun ExpenseFormScreen(
 
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
         .collectAsState(initial = null)
-    val flow = remember(repository, tripId, itemId) {
+    var refresh by remember { mutableIntStateOf(0) }
+    val flow = remember(repository, tripId, itemId, refresh) {
         if (itemId == null) flowOf<ExpenseFormState>(ExpenseFormState.Ready(null))
         else repository.observeItem(tripId, itemId)
             .map<ExpenseEntity?, ExpenseFormState> { ExpenseFormState.Ready(it) }
@@ -166,13 +181,13 @@ fun ExpenseFormScreen(
         failed = false
         scope.launch {
             try {
+                // Keep the action locked until this route leaves composition after a successful save.
                 val id = repository.save(tripId, submitted, itemId, resetApprovedFor = approved)
                 if (approved == null) onSaved() else onReallocate(id)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 failed = true
-            } finally {
                 saving = false
             }
         }
@@ -206,17 +221,57 @@ fun ExpenseFormScreen(
     }
     BackHandler(enabled = dirty || saving) { requestBack() }
 
-    TripPageFrame(
+    val invalidFields = remember { ExpenseField.entries.associateWith { BringIntoViewRequester() } }
+    var invalidSubmit by remember { mutableIntStateOf(0) }
+    LaunchedEffect(invalidSubmit) {
+        if (invalidSubmit > 0) {
+            ExpenseField.entries.firstOrNull { it in errors }?.let { field ->
+                invalidFields.getValue(field).bringIntoView()
+            }
+        }
+    }
+
+    fun submit() {
+        if (saving || ocrBusy) return
+        val validated = validateExpense(input)
+        val next = validated.valid
+        when {
+            next == null -> {
+                errors = validated.errors
+                if (errors.keys.any { it != ExpenseField.Amount && it != ExpenseField.Currency }) {
+                    showDetails = true
+                }
+                invalidSubmit++
+            }
+            original != null && original.requiresAllocationReset(next) -> pendingReset = original to input
+            else -> saveExpense(input)
+        }
+    }
+
+    val ready = trip != null && hydrated && state is ExpenseFormState.Ready && (itemId == null || original != null)
+    ExpenseEditorFrame(
         title = if (quick) "빠른 지출 등록" else if (itemId == null) "지출 추가" else "지출 편집",
+        quickEntry = quick && !showDetails && ready,
+        protectInput = dirty || saving,
         onBack = requestBack,
-        contentSpacing = TripSpacing.md
+        saveAction = {
+            if (ready) {
+                TripPrimaryButton(
+                    label = if (saving) "저장 중" else "지출 저장",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !saving && !ocrBusy,
+                    onClick = ::submit
+                )
+            }
+        }
     ) {
         when {
             trip == null || state == ExpenseFormState.Loading ->
                 TripLoadingState("지출 정보를 불러오는 중")
             state == ExpenseFormState.Failed -> TripErrorState(
                 title = "지출 정보를 불러오지 못했습니다",
-                description = "다시 열어 주세요."
+                description = "저장소를 확인하고 다시 시도해 주세요.",
+                onRetry = { refresh++ }
             )
             itemId != null && original == null -> TripErrorState(
                 title = "지출을 찾을 수 없습니다",
@@ -226,11 +281,11 @@ fun ExpenseFormScreen(
             else -> {
                 TripSectionHeading(
                     title = "지출 정보",
-                    supportingText = "* 표시 항목은 필수입니다. 금액은 통화별 소수 자릿수로 저장됩니다."
+                    supportingText = trip!!.title + " · 기본 통화 " + trip!!.currencyCode
                 )
                 val amountField: @Composable (Modifier) -> Unit = { modifier ->
                     TripTextField(
-                        modifier = modifier,
+                        modifier = modifier.bringIntoViewRequester(invalidFields.getValue(ExpenseField.Amount)),
                         value = input.amount,
                         onValueChange = {
                             input = input.copy(amount = it)
@@ -246,7 +301,7 @@ fun ExpenseFormScreen(
                 }
                 val currencyField: @Composable (Modifier) -> Unit = { modifier ->
                     TripTextField(
-                        modifier = modifier,
+                        modifier = modifier.bringIntoViewRequester(invalidFields.getValue(ExpenseField.Currency)),
                         value = input.currencyCode,
                         onValueChange = {
                             input = input.copy(currencyCode = it)
@@ -254,7 +309,7 @@ fun ExpenseFormScreen(
                         },
                         label = "통화 *",
                         supportingText = errors[ExpenseField.Currency]
-                            ?: "ISO 4217 코드 · 기본 통화 " + trip!!.currencyCode,
+                            ?: "통화 코드 3자",
                         isError = errors.containsKey(ExpenseField.Currency),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
                     )
@@ -281,13 +336,27 @@ fun ExpenseFormScreen(
                             TripChoiceChip(
                                 label = code,
                                 selected = input.currencyCode.equals(code, true),
+                                enabled = !saving,
                                 onClick = { input = input.copy(currencyCode = code); errors = errors - ExpenseField.Currency }
                             )
                         }
                 }
+                TripSectionHeading(title = "분류 *")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                ) {
+                    ExpenseCategory.entries.forEach { category ->
+                        TripChoiceChip(
+                            label = category.label, selected = input.category == category,
+                            enabled = !saving,
+                            onClick = { input = input.copy(category = category) }
+                        )
+                    }
+                }
                 if (quick) {
                     Text(
-                        input.date + " · " + input.time + " · " + input.category.label + " · " + trip!!.timeZoneId,
+                        input.date + " " + input.time + " · " + trip!!.timeZoneId,
                         style = MaterialTheme.typography.bodyMedium, color = p.textSecondary
                     )
                     TripSecondaryButton(
@@ -306,7 +375,13 @@ fun ExpenseFormScreen(
                         label = if (ocrBusy) "인식 중" else "영수증 사진에서 금액·날짜 읽기",
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !ocrBusy && !saving,
-                        onClick = { receiptPicker.launch(arrayOf("image/*")) }
+                        onClick = {
+                            try {
+                                receiptPicker.launch(arrayOf("image/*"))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                ocrError = "사진을 선택할 앱이 없습니다. 금액과 날짜를 직접 입력해 주세요."
+                            }
+                        }
                     )
                     ocrError?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium,
@@ -320,9 +395,11 @@ fun ExpenseFormScreen(
                         label = "지출 날짜 *",
                         date = input.date,
                         error = errors[ExpenseField.Date],
+                        buttonModifier = Modifier.fillMaxWidth().bringIntoViewRequester(invalidFields.getValue(ExpenseField.Date)),
                         onDateSelected = { input = input.copy(date = it); errors = errors - ExpenseField.Date }
                     )
                     TripTextField(
+                        modifier = Modifier.bringIntoViewRequester(invalidFields.getValue(ExpenseField.Time)),
                         value = input.time,
                         onValueChange = { input = input.copy(time = it); errors = errors - ExpenseField.Time },
                         label = "현지 시각 *",
@@ -331,22 +408,7 @@ fun ExpenseFormScreen(
                         isError = errors.containsKey(ExpenseField.Time),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
                     )
-                    TripSectionHeading(
-                        title = "분류·장소·메모",
-                        supportingText = "분류는 필수, 장소와 메모는 선택 사항입니다."
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                    ) {
-                        ExpenseCategory.entries.forEach { category ->
-                            TripChoiceChip(
-                                label = category.label,
-                                selected = input.category == category,
-                                onClick = { input = input.copy(category = category) }
-                            )
-                        }
-                    }
+                    TripSectionHeading(title = "장소·메모", supportingText = "선택 사항")
                     Text(
                         "장소 연결 · 이 여행에 등록된 장소만 선택할 수 있습니다.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -359,17 +421,20 @@ fun ExpenseFormScreen(
                         TripChoiceChip(
                             label = "연결 안 함",
                             selected = input.placeId.isBlank(),
+                            enabled = !saving,
                             onClick = { input = input.copy(placeId = "") }
                         )
                         placeList.forEach { place ->
                             TripChoiceChip(
                                 label = place.name,
                                 selected = input.placeId == place.id,
+                                enabled = !saving,
                                 onClick = { input = input.copy(placeId = place.id) }
                             )
                         }
                     }
                     TripTextField(
+                        modifier = Modifier.bringIntoViewRequester(invalidFields.getValue(ExpenseField.Note)),
                         value = input.note,
                         onValueChange = { input = input.copy(note = it); errors = errors - ExpenseField.Note },
                         label = "메모",
@@ -384,28 +449,6 @@ fun ExpenseFormScreen(
                         description = "입력은 유지됩니다. 저장소 또는 장소 연결을 확인해 주세요."
                     )
                 }
-                TripPrimaryButton(
-                    label = if (saving) "저장 중" else "지출 저장",
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving && !ocrBusy,
-                    onClick = {
-                        if (!saving && !ocrBusy) {
-                            val validated = validateExpense(input)
-                            val next = validated.valid
-                            when {
-                                next == null -> {
-                                    errors = validated.errors
-                                    if (errors.keys.any { it != ExpenseField.Amount && it != ExpenseField.Currency }) {
-                                        showDetails = true
-                                    }
-                                }
-                                original != null && original.requiresAllocationReset(next) ->
-                                    pendingReset = original to input
-                                else -> saveExpense(input)
-                            }
-                        }
-                    }
-                )
                 if (itemId != null) {
                     TripSecondaryButton(
                         label = "지출 삭제",
@@ -499,6 +542,7 @@ fun ExpenseFormScreen(
                 if (deleteFailed) " 이전 삭제에 실패했습니다." else "",
             confirmLabel = "삭제",
             destructive = true,
+            enabled = !saving,
             onConfirm = {
                 if (!saving) {
                     saving = true
@@ -510,7 +554,6 @@ fun ExpenseFormScreen(
                             throw error
                         } catch (error: Exception) {
                             deleteFailed = true
-                        } finally {
                             saving = false
                         }
                     }
@@ -518,5 +561,63 @@ fun ExpenseFormScreen(
             },
             onDismiss = { if (!saving) showDelete = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExpenseEditorFrame(
+    title: String,
+    quickEntry: Boolean,
+    protectInput: Boolean,
+    onBack: () -> Unit,
+    saveAction: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (!quickEntry || maxHeight < 640.dp || maxWidth < 360.dp || density.fontScale >= 1.3f) {
+            TripPageFrame(
+                title = title, onBack = onBack, contentSpacing = TripSpacing.md,
+                bottomAction = saveAction, content = content
+            )
+        } else {
+            val guardDismissal by rememberUpdatedState(protectInput)
+            val requestClose by rememberUpdatedState(onBack)
+            val sheet = rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+                confirmValueChange = { next ->
+                    if (next == SheetValue.Hidden && guardDismissal) {
+                        requestClose()
+                        false
+                    } else true
+                }
+            )
+            ModalBottomSheet(
+                onDismissRequest = onBack,
+                sheetState = sheet,
+                containerColor = TripDesign.palette.surface
+            ) {
+                // Keep the focused field in the same window when the keyboard opens.
+                val keyboard = WindowInsets.ime.getBottom(density) > 0
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (keyboard) Modifier.fillMaxHeight() else Modifier)
+                        .padding(horizontal = TripSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                        TextButton(onClick = onBack) { Text("취소") }
+                    }
+                    Column(
+                        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.sm),
+                        content = content
+                    )
+                    Column(Modifier.padding(bottom = TripSpacing.sm), content = saveAction)
+                }
+            }
+        }
     }
 }

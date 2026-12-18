@@ -1,7 +1,6 @@
 package com.hebi.tripcanvas.screens
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,13 +24,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import com.hebi.tripcanvas.R
-import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
-import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 
 @Composable
@@ -64,7 +61,7 @@ fun WelcomeScreen(
                 Text(
                     text = "TripCanvas",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = p.textPrimary
+                    color = p.primaryAction
                 )
                 Spacer(modifier = Modifier.height(TripSpacing.sm))
                 Text(
@@ -74,26 +71,16 @@ fun WelcomeScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "일정부터 장소, 경비와 기록까지 하나의 여행 공간에서 관리하세요.",
+                    text = "출발 전에는 일정과 준비물을 챙기고, 여행 중에는 지출과 방문을 남겨보세요. 다녀온 뒤에는 경비를 나누고 사진과 메모를 돌아볼 수 있어요.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = p.textSecondary,
                     textAlign = TextAlign.Center
                 )
-                val features = listOf("여행 일정", "경비·정산", "준비물", "예약 자료", "여행 기록", "지도·장소")
-                features.chunked(if (compactHeading) 1 else 2).forEach { items ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                        items.forEach { feature ->
-                            TripSurfacePanel(modifier = Modifier.weight(1f)) {
-                                Text(feature, modifier = Modifier.padding(TripSpacing.sm),
-                                    style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                            }
-                        }
-                    }
-                }
                 Text(
-                    text = "처음에는 로그인이나 위치 권한 없이 시작합니다. 여행 데이터는 기기에 저장됩니다.",
+                    text = "로그인 없이 시작할 수 있어요. 여행 기록은 이 기기에 저장돼요.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary
+                    color = p.textSecondary,
+                    textAlign = TextAlign.Center
                 )
             }
 

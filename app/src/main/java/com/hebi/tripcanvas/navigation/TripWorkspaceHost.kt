@@ -2,6 +2,7 @@ package com.hebi.tripcanvas.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -36,10 +37,13 @@ internal fun TripWorkspaceHost(
     journal: TravelJournalRepository,
     search: (() -> Unit)?,
     savedDate: String?,
-    consumeDate: () -> Unit
+    consumeDate: () -> Unit,
+    openTimeline: Boolean,
+    consumeTimeline: () -> Unit
 ) {
     var day by rememberSaveable(tripId) { mutableStateOf("") }
     var mapDate by rememberSaveable(tripId) { mutableStateOf("all") }
+    var focusedPlace by rememberSaveable(tripId) { mutableStateOf("") }
     fun visit(route: String) = nav.navigate(route) { launchSingleTop = true }
     val managePlaces = { visit(TripDestinations.places(tripId)) }
     val people = { visit(TripDestinations.participants(tripId)) }
@@ -53,6 +57,20 @@ internal fun TripWorkspaceHost(
     val split = { id: String -> visit(TripDestinations.expenseSplit(tripId, id)) }
 
     TripTabShell(tripId, initial) { page, open ->
+        LaunchedEffect(openTimeline, savedDate) {
+            if (openTimeline) {
+                open(TripPage.Day)
+                consumeTimeline()
+            } else if (savedDate != null && page != TripPage.Day) {
+                if (page == TripPage.Map) {
+                    mapDate = savedDate
+                    day = savedDate
+                    consumeDate()
+                } else {
+                    open(TripPage.Day)
+                }
+            }
+        }
         val summary = { open(TripPage.Summary) }
         when (page) {
             TripPage.Summary -> TripWorkspaceScreen(
@@ -76,11 +94,13 @@ internal fun TripWorkspaceHost(
                 onPlaces = managePlaces, onMap = { date -> mapDate = date; open(TripPage.Map) },
                 onWallpaper = { date -> visit(TripDestinations.wallpaper(tripId, date)) },
                 savedScheduleDate = savedDate, onSavedScheduleDateConsumed = consumeDate,
-                activeDate = day, onDateChanged = { day = it }
+                activeDate = day, onDateChanged = { day = it },
+                focusedPlace = focusedPlace,
+                onMapPlace = { id -> focusedPlace = id; mapDate = day; open(TripPage.Map) }
             )
             TripPage.Map -> TripMapScreen(
                 tripId = tripId, trips = trips, places = places, itinerary = itinerary,
-                initialDate = mapDate, initialPlaceId = "all",
+                initialDate = mapDate, initialPlaceId = focusedPlace, onFocusChanged = { focusedPlace = it },
                 onBack = summary, onSearch = search, onManagePlaces = managePlaces,
                 onPlace = { id -> visit(TripDestinations.placeDetail(tripId, id)) },
                 onSchedule = editSchedule, onTimeline = { open(TripPage.Day) },

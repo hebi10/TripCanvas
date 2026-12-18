@@ -60,6 +60,8 @@ class TripCanvasFirstLaunchTest {
                 capture("02a-create-trip-date-picker")
                 navigator.clickVisible(By.text("취소"), "날짜 선택 취소")
                 awaitVisible(By.text("현지 설정"), "local settings")
+                navigator.clickVisible(By.text("시간대·통화 변경"), "현지 설정 펼치기")
+                awaitVisible(By.text("Asia/Seoul"), "local time zone")
                 capture("02b-create-trip-local-settings")
                 awaitVisible(By.text("여행 만들기"), "create submit")
                 capture("02c-create-trip-bottom")

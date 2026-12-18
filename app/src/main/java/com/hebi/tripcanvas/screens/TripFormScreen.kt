@@ -36,6 +36,7 @@ import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
+import com.hebi.tripcanvas.designsystem.components.TripOptionalFields
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
@@ -160,7 +161,7 @@ fun TripFormScreen(
             else -> {
                 TripSectionHeading(
                     title = "여행 기본 정보",
-                    supportingText = "* 표시 항목은 필수입니다. 입력한 내용은 저장을 완료할 때 반영됩니다."
+                    supportingText = "* 표시는 필수 항목입니다."
                 )
                 TripFormFields(
                     input = input,
@@ -261,7 +262,7 @@ private fun TripFormFields(
     )
     TripSectionHeading(
         title = "여행 기간·목적지",
-        supportingText = "시작일·종료일은 필수이며 기존 일정이 기간 밖으로 밀리면 변경이 차단됩니다."
+        supportingText = "기존 일정이 모두 포함되도록 날짜를 선택해 주세요."
     )
     val startField: @Composable () -> Unit = {
         TripDateField(label = "시작일 *", date = input.startDate,
@@ -298,48 +299,52 @@ private fun TripFormFields(
         supportingText = errors[TripField.City],
         isError = errors.containsKey(TripField.City)
     )
-    TripSectionHeading(
+    TripOptionalFields(
         title = "현지 설정",
-        supportingText = "기기 시간대와 별개로 여행의 현지 시간대·기준 통화를 지정합니다."
-    )
-    TripTextField(
-        value = input.timeZoneId,
-        onValueChange = { onChange(input.copy(timeZoneId = it)) },
-        label = "여행 현지 시간대 *",
-        supportingText = errors[TripField.TimeZone] ?: "IANA 시간대. 예: Asia/Seoul",
-        isError = errors.containsKey(TripField.TimeZone),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        summary = listOf(input.timeZoneId.ifBlank { "시간대 미입력" },
+            input.currencyCode.ifBlank { "통화 미입력" }).joinToString(" · "),
+        expandLabel = "시간대·통화 변경",
+        hasError = TripField.TimeZone in errors || TripField.Currency in errors
     ) {
-        listOf("Asia/Seoul", "Asia/Tokyo", "Europe/Paris", "America/Los_Angeles").forEach { zone ->
-            TripChoiceChip(
-                label = zone,
-                selected = input.timeZoneId == zone,
-                onClick = { onChange(input.copy(timeZoneId = zone)) }
-            )
+        TripTextField(
+            value = input.timeZoneId,
+            onValueChange = { onChange(input.copy(timeZoneId = it)) },
+            label = "여행 현지 시간대 *",
+            supportingText = errors[TripField.TimeZone] ?: "IANA 시간대. 예: Asia/Seoul",
+            isError = errors.containsKey(TripField.TimeZone),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
+            listOf("Asia/Seoul", "Asia/Tokyo", "Europe/Paris", "America/Los_Angeles").forEach { zone ->
+                TripChoiceChip(
+                    label = zone,
+                    selected = input.timeZoneId == zone,
+                    onClick = { onChange(input.copy(timeZoneId = zone)) }
+                )
+            }
         }
-    }
-    TripTextField(
-        value = input.currencyCode,
-        onValueChange = { onChange(input.copy(currencyCode = it)) },
-        label = "기본 통화 *",
-        supportingText = errors[TripField.Currency] ?: "ISO 4217 코드. 예: KRW",
-        isError = errors.containsKey(TripField.Currency),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-    ) {
-        listOf("KRW", "JPY", "USD", "EUR").forEach { currency ->
-            TripChoiceChip(
-                label = currency,
-                selected = input.currencyCode.equals(currency, ignoreCase = true),
-                onClick = { onChange(input.copy(currencyCode = currency)) }
-            )
+        TripTextField(
+            value = input.currencyCode,
+            onValueChange = { onChange(input.copy(currencyCode = it)) },
+            label = "기본 통화 *",
+            supportingText = errors[TripField.Currency] ?: "ISO 4217 코드. 예: KRW",
+            isError = errors.containsKey(TripField.Currency),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+        ) {
+            listOf("KRW", "JPY", "USD", "EUR").forEach { currency ->
+                TripChoiceChip(
+                    label = currency,
+                    selected = input.currencyCode.equals(currency, ignoreCase = true),
+                    onClick = { onChange(input.copy(currencyCode = currency)) }
+                )
+            }
         }
     }
     TripSectionHeading(
@@ -360,11 +365,6 @@ private fun TripFormFields(
         supportingText = errors[TripField.Note] ?: "최대 2,000자",
         isError = errors.containsKey(TripField.Note),
         singleLine = false
-    )
-    Text(
-        "일정·장소·경비·준비물·예약 자료는 여행 생성 후 작업 공간에서 관리합니다.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = p.textSecondary
     )
 }
 

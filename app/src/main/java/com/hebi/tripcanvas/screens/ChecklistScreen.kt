@@ -20,7 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +32,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.data.ChecklistRepository
 import com.hebi.tripcanvas.data.TripRepository
@@ -40,7 +44,6 @@ import com.hebi.tripcanvas.data.local.ChecklistItemEntity
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripDivider
-import androidx.compose.ui.platform.LocalDensity
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
@@ -62,6 +65,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+internal fun checklistFocusIndex(removedId: String, previousIndex: Int, visibleIds: List<String>): Int? =
+    if (removedId in visibleIds) null else previousIndex.coerceAtMost(visibleIds.lastIndex)
+
 private sealed interface ChecklistState {
     data object Loading : ChecklistState
     data object Failed : ChecklistState
@@ -78,15 +84,17 @@ fun ChecklistScreen(
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable(tripId) { mutableStateOf("all") }
-    var editing by remember { mutableStateOf<ChecklistItemEntity?>(null) }
-    var showEditor by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var editingId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
+    var showEditor by rememberSaveable(tripId) { mutableStateOf(false) }
+    var draft by rememberSaveable(tripId) { mutableStateOf("") }
     var formError by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ChecklistItemEntity?>(null) }
     var lastDeleted by remember { mutableStateOf<ChecklistItemEntity?>(null) }
     var saving by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var pendingFocus by remember(tripId, filter) { mutableStateOf<Pair<String, Int>?>(null) }
+    val focus = remember { FocusRequester() }
 
     val flow = remember(repository, tripId, refresh) {
         repository.observe(tripId)
@@ -99,7 +107,7 @@ fun ChecklistScreen(
     }.collectAsState(initial = null)
 
     fun edit(item: ChecklistItemEntity?) {
-        editing = item
+        editingId = item?.id
         draft = item?.title.orEmpty()
         formError = null
         showEditor = true
@@ -115,7 +123,11 @@ fun ChecklistScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                actionError = "변경 내용을 저장하지 못했습니다. 다시 시도해 주세요."
+                if (showEditor) formError = "저장하지 못했습니다. 다시 시도해 주세요."
+                else {
+                    deleteTarget = null
+                    actionError = "변경 내용을 저장하지 못했습니다. 다시 시도해 주세요."
+                }
             } finally {
                 saving = false
             }
@@ -145,34 +157,57 @@ fun ChecklistScreen(
             is ChecklistState.Ready -> {
                 val total = result.items.size
                 val completed = result.items.count { it.checked }
-                TripSectionHeading(
-                    title = "준비 완료 " + completed + " / " + total,
-                    supportingText = if (total == 0) "여행에 필요한 준비물을 추가해 보세요."
-                        else "남은 준비물 ${total - completed}개 · 완료율 ${checklistCompletionPercent(completed, total)}%"
-                )
                 if (total > 0) {
-                    TripProgressIndicator(
-                        progress = checklistCompletionFraction(completed, total),
-                        description = "준비 완료 ${completed}개 / 전체 ${total}개"
-                    )
-                }
-                val filters = listOf("all" to "전체", "remaining" to "미완료", "completed" to "완료")
-                if (LocalDensity.current.fontScale < 1.4f) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                        filters.forEach { (key, label) ->
-                            TripChoiceChip(label, filter == key, onClick = { filter = key },
-                                modifier = Modifier.weight(1f))
+                    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(TripSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                        ) {
+                            Text(
+                                "준비 완료 $completed / $total",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = p.textPrimary
+                            )
+                            TripProgressIndicator(
+                                progress = checklistCompletionFraction(completed, total),
+                                description = "준비 완료 ${completed}개 / 전체 ${total}개"
+                            )
+                            Text(
+                                "남은 준비물 ${total - completed}개 · 완료율 ${checklistCompletionPercent(completed, total)}%",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = p.textSecondary
+                            )
                         }
-                    }
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                        filters.forEach { (key, label) -> TripChoiceChip(label, filter == key, onClick = { filter = key }) }
                     }
                 }
                 val filtered = when (filter) {
                     "remaining" -> result.items.filterNot { it.checked }
                     "completed" -> result.items.filter { it.checked }
                     else -> result.items
+                }
+                // Wait for Room to remove the checked item before moving focus to its successor.
+                val targetIndex = pendingFocus?.takeUnless { saving }?.let { (id, index) ->
+                    checklistFocusIndex(id, index, filtered.map { it.id })
+                }
+                val filters = listOf("all" to "전체", "remaining" to "미완료", "completed" to "완료")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                ) {
+                    filters.forEach { (value, label) ->
+                        TripChoiceChip(
+                            label = label,
+                            selected = filter == value,
+                            onClick = { filter = value },
+                            modifier = if (targetIndex == -1 && filter == value) Modifier.focusRequester(focus) else Modifier
+                        )
+                    }
+                }
+                LaunchedEffect(targetIndex) {
+                    if (targetIndex != null) {
+                        focus.requestFocus()
+                        pendingFocus = null
+                    }
                 }
                 if (filtered.isEmpty()) {
                     TripEmptyState(
@@ -188,21 +223,27 @@ fun ChecklistScreen(
                     TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
                         Column {
                             filtered.forEachIndexed { index, item ->
-                                if (index > 0) TripDivider()
-                                ChecklistItemRow(
-                                    item = item,
-                                    disabled = saving,
-                                    canMoveUp = filter == "all" && index > 0,
-                                    canMoveDown = filter == "all" && index < filtered.lastIndex,
-                                    onCheckedChange = { checked ->
-                                        applyOperation { repository.setChecked(tripId, item.id, checked) }
-                                    },
-                                    onEdit = { edit(item) },
-                                    onMove = { offset ->
-                                        applyOperation { repository.move(tripId, item.id, offset) }
-                                    },
-                                    onDelete = { deleteTarget = item }
-                                )
+                                key(item.id) {
+                                    if (index > 0) TripDivider()
+                                    ChecklistItemRow(
+                                        item = item,
+                                        disabled = saving,
+                                        canMoveUp = filter == "all" && index > 0,
+                                        canMoveDown = filter == "all" && index < filtered.lastIndex,
+                                        focusModifier = if (index == targetIndex) Modifier.focusRequester(focus) else Modifier,
+                                        onCheckedChange = { checked ->
+                                            applyOperation {
+                                                repository.setChecked(tripId, item.id, checked)
+                                                if (filter != "all") pendingFocus = item.id to index
+                                            }
+                                        },
+                                        onEdit = { edit(item) },
+                                        onMove = { offset ->
+                                            applyOperation { repository.move(tripId, item.id, offset) }
+                                        },
+                                        onDelete = { deleteTarget = item }
+                                    )
+                                }
                             }
                         }
                     }
@@ -226,7 +267,7 @@ fun ChecklistScreen(
             TripErrorState(
                 title = "준비물 저장 오류",
                 description = requireNotNull(actionError),
-                onRetry = { actionError = null }
+                onRetry = { actionError = null }, actionLabel = "닫기"
             )
         }
     }
@@ -234,7 +275,7 @@ fun ChecklistScreen(
     if (showEditor) {
         AlertDialog(
             onDismissRequest = { if (!saving) showEditor = false },
-            title = { Text(if (editing == null) "준비물 추가" else "준비물 수정") },
+            title = { Text(if (editingId == null) "준비물 추가" else "준비물 수정") },
             text = {
                 TripTextField(
                     value = draft,
@@ -250,9 +291,9 @@ fun ChecklistScreen(
                         formError = "이름은 1~100자로 입력해 주세요."
                     } else {
                         applyOperation {
-                            val current = editing
+                            val current = editingId
                             if (current == null) repository.create(tripId, draft)
-                            else repository.rename(tripId, current.id, draft)
+                            else repository.rename(tripId, current, draft)
                             showEditor = false
                         }
                     }
@@ -291,6 +332,7 @@ private fun ChecklistItemRow(
     disabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    focusModifier: Modifier,
     onCheckedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onMove: (Int) -> Unit,
@@ -310,12 +352,12 @@ private fun ChecklistItemRow(
             checked = item.checked,
             onCheckedChange = onCheckedChange,
             enabled = !disabled,
-            modifier = Modifier
+            modifier = focusModifier
                 .size(TripSizes.minimumTouchTarget)
                 .semantics { contentDescription = "${item.title} 준비 여부" },
             colors = CheckboxDefaults.colors(
                 checkedColor = p.primaryAction,
-                uncheckedColor = p.outline,
+                uncheckedColor = p.fieldOutline,
                 checkmarkColor = p.onPrimaryAction
             )
         )
@@ -324,8 +366,7 @@ private fun ChecklistItemRow(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
             color = if (item.checked) p.textSecondary else p.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            textDecoration = if (item.checked) TextDecoration.LineThrough else null
         )
         Box {
             IconButton(

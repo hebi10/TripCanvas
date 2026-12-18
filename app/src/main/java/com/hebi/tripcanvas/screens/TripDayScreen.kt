@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -105,7 +105,9 @@ fun TripDayScreen(
     savedScheduleDate: String? = null,
     onSavedScheduleDateConsumed: () -> Unit = {},
     activeDate: String,
-    onDateChanged: (String) -> Unit
+    onDateChanged: (String) -> Unit,
+    focusedPlace: String,
+    onMapPlace: (String) -> Unit
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
@@ -146,7 +148,8 @@ fun TripDayScreen(
             .map<List<ItineraryItemEntity>, DayState> { DayState.Ready(it) }
             .catch { emit(DayState.Failed) }
     }
-    val state by itemsFlow.collectAsState(initial = DayState.Loading)
+    // Do not allow yesterday's rows to be edited under a newly selected date.
+    val state by key(selectedDate, refresh) { itemsFlow.collectAsState(initial = DayState.Loading) }
     val places by remember(placeRepository, tripId) {
         placeRepository.observePlaces(tripId)
     }.collectAsState(initial = emptyList())
@@ -219,25 +222,18 @@ fun TripDayScreen(
             )
             if (selected != null) {
                 val dates = visibleScheduleDates(start, end, selected)
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val chip: @Composable (LocalDate, Modifier) -> Unit = { date, modifier ->
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                ) {
+                    dates.forEach { date ->
                         TripChoiceChip(
                             label = "${date.monthValue}/${date.dayOfMonth} " +
                                 date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.KOREAN),
                             selected = date == selected,
-                            onClick = { onDateChanged(date.toString()) },
-                            modifier = modifier
+                            onClick = { if (!busy) onDateChanged(date.toString()) }
                         )
-                    }
-                    if (dates.size in 1..4 && maxWidth >= 340.dp && LocalDensity.current.fontScale < 1.3f) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                            dates.forEach { date -> chip(date, Modifier.weight(1f)) }
-                        }
-                    } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                            dates.forEach { date -> chip(date, Modifier) }
-                        }
                     }
                 }
                 if (scheduleUsesDatePicker(start, end)) TripDateField(
@@ -287,7 +283,7 @@ fun TripDayScreen(
                         if (timed.isNotEmpty()) {
                             TripSectionHeading(
                                 title = "시간 지정 일정",
-                                supportingText = "손잡이를 길게 끌거나 더보기 메뉴에서 순서를 변경하세요."
+                                supportingText = if (timed.size > 1) "길게 끌거나 메뉴에서 순서를 바꿀 수 있어요." else null
                             )
                         }
                         timed.forEachIndexed { index, item ->
@@ -296,6 +292,8 @@ fun TripDayScreen(
                                 isLast = index == timed.lastIndex,
                                 item = item,
                                 placeName = item.placeId?.let(placeNames::get),
+                                focused = focusedPlace.isNotBlank() && focusedPlace == item.placeId,
+                                onMapPlace = onMapPlace,
                                 disabled = busy,
                                 canMoveUp = index > 0,
                                 canMoveDown = index < timed.lastIndex,
@@ -350,6 +348,8 @@ fun TripDayScreen(
                             ScheduleRow(
                                 item = item,
                                 placeName = item.placeId?.let(placeNames::get),
+                                focused = focusedPlace.isNotBlank() && focusedPlace == item.placeId,
+                                onMapPlace = onMapPlace,
                                 disabled = busy,
                                 canMoveUp = index > 0,
                                 canMoveDown = index < untimed.lastIndex,
@@ -437,6 +437,8 @@ private fun ScheduleTimelineRow(
     isLast: Boolean,
     item: ItineraryItemEntity,
     placeName: String?,
+    focused: Boolean,
+    onMapPlace: (String) -> Unit,
     disabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -447,6 +449,20 @@ private fun ScheduleTimelineRow(
     onMove: (Int) -> Unit
 ) {
     val p = TripDesign.palette
+    val inlineTime = LocalDensity.current.fontScale >= 1.25f ||
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+    if (inlineTime) {
+        ScheduleRow(
+            item, placeName, focused, onMapPlace, disabled, canMoveUp, canMoveDown, hasConflict,
+            onEdit, onDuplicate, onDelete, onMove
+        )
+        return
+    }
+    val dot = when {
+        hasConflict || item.important -> p.warning
+        item.confirmed -> p.primaryAction
+        else -> p.textSecondary
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -460,7 +476,8 @@ private fun ScheduleTimelineRow(
                 if (!isLast) {
                     drawLine(p.outline, Offset(axisX, dotY), Offset(axisX, size.height), lineWidth)
                 }
-                drawCircle(p.textPrimary, radius = 4.dp.toPx(), center = Offset(axisX, dotY))
+                drawCircle(p.background, radius = 8.dp.toPx(), center = Offset(axisX, dotY))
+                drawCircle(dot, radius = 5.dp.toPx(), center = Offset(axisX, dotY))
             }
             .padding(bottom = if (isLast) 0.dp else TripSpacing.sm),
         verticalAlignment = Alignment.Top
@@ -472,22 +489,13 @@ private fun ScheduleTimelineRow(
             Text(
                 text = requireNotNull(item.startTime),
                 style = MaterialTheme.typography.labelLarge,
-                color = p.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = p.primaryAction
             )
             item.endTime?.let { end ->
                 Text(
-                    text = "종료",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = p.textSecondary
-                )
-                Text(
                     text = end,
                     style = MaterialTheme.typography.labelSmall,
-                    color = p.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = p.textSecondary
                 )
             }
         }
@@ -495,6 +503,8 @@ private fun ScheduleTimelineRow(
         ScheduleRow(
             item = item,
             placeName = placeName,
+            focused = focused,
+            onMapPlace = onMapPlace,
             disabled = disabled,
             canMoveUp = canMoveUp,
             canMoveDown = canMoveDown,
@@ -513,6 +523,8 @@ private fun ScheduleTimelineRow(
 private fun ScheduleRow(
     item: ItineraryItemEntity,
     placeName: String?,
+    focused: Boolean,
+    onMapPlace: (String) -> Unit,
     disabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -555,7 +567,7 @@ private fun ScheduleRow(
             .zIndex(if (dragY == 0f) 0f else 1f)
     ) {
         Column(
-            modifier = Modifier.padding(TripSpacing.xs),
+            modifier = Modifier.padding(vertical = TripSpacing.sm, horizontal = TripSpacing.xs),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
         ) {
             Row(
@@ -563,14 +575,16 @@ private fun ScheduleRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
             ) {
-                Text("≡", modifier = dragHandle, style = MaterialTheme.typography.headlineSmall, color = p.textSecondary)
+                Box(modifier = dragHandle, contentAlignment = Alignment.Center) {
+                    Text("≡", style = MaterialTheme.typography.headlineSmall, color = p.textSecondary)
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
                 ) {
                     if (showTimeInCard) {
                         Text(
-                            item.startTime?.let { it + " ~ " + item.endTime } ?: "시간 미정",
+                            listOfNotNull(item.startTime, item.endTime).joinToString(" – ").ifBlank { "시간 미정" },
                             style = MaterialTheme.typography.labelLarge,
                             color = p.textPrimary
                         )
@@ -623,6 +637,14 @@ private fun ScheduleRow(
                             text = { Text("수정") },
                             onClick = { showMenu = false; onEdit() }
                         )
+                        if (placeName != null) {
+                            item.placeId?.let { id ->
+                                DropdownMenuItem(
+                                    text = { Text("지도에서 보기") },
+                                    onClick = { showMenu = false; onMapPlace(id) }
+                                )
+                            }
+                        }
                         DropdownMenuItem(
                             text = { Text("복제") },
                             onClick = { showMenu = false; onDuplicate() }
@@ -644,14 +666,15 @@ private fun ScheduleRow(
                     }
                 }
             }
-            if (hasConflict || item.important || item.confirmed) {
+            if (focused || hasConflict || item.important || item.confirmed) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
+                    if (focused) TripStatusTag("지도에서 선택", TripStatusTone.Accent)
                     if (hasConflict) TripStatusTag("시간 겹침", TripStatusTone.Warning)
-                    if (item.important) TripStatusTag("중요")
-                    if (item.confirmed) TripStatusTag("확정")
+                    if (item.important) TripStatusTag("중요", TripStatusTone.Warning)
+                    if (item.confirmed) TripStatusTag("확정", TripStatusTone.Accent)
                 }
             }
         }

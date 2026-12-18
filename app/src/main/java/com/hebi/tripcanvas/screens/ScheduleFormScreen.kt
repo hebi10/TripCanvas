@@ -190,7 +190,7 @@ fun ScheduleFormScreen(
             else -> {
                 TripSectionHeading(
                     title = "일정 정보",
-                    supportingText = "* 표시 항목은 필수입니다. 현지 날짜·시각은 기기 시간대 변경과 무관하게 저장됩니다."
+                    supportingText = "여행지의 현지 날짜와 시각으로 입력하세요."
                 )
                 TripTextField(
                     value = input.title,
@@ -206,13 +206,13 @@ fun ScheduleFormScreen(
                     onDateSelected = { input = input.copy(date = it); errors = errors - ScheduleField.Date }
                 )
                 Text(
-                    "여행 기간: " + trip!!.startDate + " ~ " + trip!!.endDate,
+                    trip!!.startDate + " ~ " + trip!!.endDate + " · " + trip!!.timeZoneId,
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textSecondary
                 )
                 TripSectionHeading(
                     title = "시간",
-                    supportingText = "24시간제 HH:mm (예: 09:30). 시작과 종료를 모두 비우면 시간 미정입니다."
+                    supportingText = "24시간제로 입력하세요. 두 칸을 비워도 일정을 저장할 수 있어요."
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
                     TripChoiceChip(
@@ -267,11 +267,14 @@ fun ScheduleFormScreen(
                         }
                     }
                 }
-                TripSectionHeading(title = "장소", supportingText = "기존 장소 연결 또는 수동 등록")
                 val selectedPlace = places.firstOrNull { it.id == input.placeId }
-                Text(
-                    selectedPlace?.name ?: if (input.placeId.isNotBlank()) "선택한 장소를 찾을 수 없습니다" else "장소 미선택",
-                    color = if (selectedPlace == null) p.textSecondary else p.textPrimary
+                TripSectionHeading(
+                    title = selectedPlace?.name ?: "장소",
+                    supportingText = when {
+                        selectedPlace != null -> selectedPlace.address.ifBlank { "저장한 장소와 연결됨" }
+                        input.placeId.isNotBlank() -> "선택한 장소가 없어요. 다시 선택해 주세요."
+                        else -> "저장한 장소를 고르거나 새로 추가하세요."
+                    }
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),

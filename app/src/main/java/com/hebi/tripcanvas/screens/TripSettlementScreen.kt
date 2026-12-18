@@ -2,10 +2,7 @@ package com.hebi.tripcanvas.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -17,21 +14,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.TripFinanceRepository
 import com.hebi.tripcanvas.data.TripRepository
+import com.hebi.tripcanvas.data.local.ExpenseEntity
+import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
+import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
+import com.hebi.tripcanvas.designsystem.components.TripStatusTag
+import com.hebi.tripcanvas.designsystem.components.TripStatusTone
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
+import com.hebi.tripcanvas.domain.ExpenseCategory
 import com.hebi.tripcanvas.domain.calculateSettlement
+import com.hebi.tripcanvas.domain.convertedMinor
 import com.hebi.tripcanvas.domain.displayMinor
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.Instant
@@ -55,17 +60,26 @@ fun TripSettlementScreen(
     val scope = rememberCoroutineScope()
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
         .collectAsState(initial = null)
-    val people by remember(finance, tripId) { finance.participants(tripId) }
-        .collectAsState(initial = emptyList())
-    val entries by remember(expenses, tripId) { expenses.observe(tripId) }
-        .collectAsState(initial = emptyList())
+    val participants by remember(finance, tripId) { finance.participants(tripId) }
+        .collectAsState(initial = null)
+    val expensesState by remember(expenses, tripId) { expenses.observe(tripId) }
+        .collectAsState(initial = null)
     val shares by remember(finance, tripId) { finance.shares(tripId) }
-        .collectAsState(initial = emptyList())
+        .collectAsState(initial = null)
     val confirmation by remember(finance, tripId) { finance.confirmation(tripId) }
         .collectAsState(initial = null)
-    val summary = trip?.let { current ->
-        calculateSettlement(current.currencyCode, people, entries, shares)
+    val entries = expensesState.orEmpty()
+    val people = participants.orEmpty()
+    val baseCurrency = trip?.currencyCode
+    val summary = remember(baseCurrency, participants, expensesState, shares) {
+        if (baseCurrency == null || participants == null || expensesState == null || shares == null) {
+            null
+        } else {
+            calculateSettlement(baseCurrency, people, entries, shares.orEmpty())
+        }
     }
+    var showReview by rememberSaveable(tripId) { mutableStateOf(false) }
+    var selectedPerson by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     val confirmed = summary != null && confirmation?.fingerprint == summary.fingerprint
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -88,7 +102,11 @@ fun TripSettlementScreen(
         bottomAction = {
             summary?.let { report ->
                 TripPrimaryButton(
-                    label = if (confirmed) "확인 완료" else "현재 정산 내역 확인",
+                    label = when {
+                        busy -> "처리 중"
+                        confirmed -> "확인 완료"
+                        else -> "현재 정산 내역 확인"
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !busy && report.readyToConfirm && !confirmed,
                     onClick = {
@@ -107,92 +125,141 @@ fun TripSettlementScreen(
             }
         }
     ) {
-        if (trip == null || summary == null) {
-            TripEmptyState("여행 정보 확인 중", "여행과 경비 정보를 불러옵니다.")
+        val current = trip
+        if (current == null || summary == null) {
+            TripLoadingState("여행과 경비 정보를 불러오는 중")
         } else {
-            val report = requireNotNull(summary)
+            val report = summary
+            val pending = report.unconverted + report.unallocated
+            val balancesById = remember(report) { report.balances.associateBy { it.participantId } }
+            val sharesByExpense = remember(shares) { shares.orEmpty().groupBy { it.expenseId } }
             TripSectionHeading(
-                title = trip!!.title,
-                supportingText = "기본 통화 " + trip!!.currencyCode
+                title = current.title,
+                supportingText = "기본 통화 " + current.currencyCode
             )
-            if (report.unconverted > 0 || report.unallocated > 0) {
-                TripErrorState(
-                    title = "정산 보류",
-                    description = "환산 필요 " + report.unconverted +
-                        "건 · 결제자/분담 미완료 " + report.unallocated + "건. " +
-                        "미확정 지출은 정산 합계에 포함되지 않습니다."
-                )
+            if (people.isEmpty()) {
+                TripEmptyState("등록한 동행자가 없습니다", "동행자 관리에서 결제자와 분담 대상을 등록해 주세요.")
             }
-            TripSectionHeading(
-                title = "정산 제안 " + report.transfers.size + "건",
-                supportingText = "분담이 확정된 지출 기준"
-            )
-            val balancesById = report.balances.associateBy { it.participantId }
-            if (report.transfers.isEmpty()) {
-                Text(
-                    text = if (report.unconverted > 0 || report.unallocated > 0) {
-                        "환율 또는 분담이 미완료인 지출은 정산 제안에서 제외됩니다."
-                    } else {
-                        "현재 정산할 금액이 없습니다."
-                    },
-                    color = palette.textSecondary
-                )
-            }
-            if (report.transfers.isNotEmpty()) {
+            if (pending > 0) {
                 TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(TripSpacing.sm), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                        report.transfers.forEach { transfer ->
-                            val names = balancesById[transfer.fromParticipantId]?.displayName.orEmpty() +
-                                " → " + balancesById[transfer.toParticipantId]?.displayName.orEmpty()
-                            val amount = displayMinor(transfer.amountMinor, report.baseCurrencyCode)
-                            if (LocalDensity.current.fontScale >= 1.4f) {
-                                Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                                    Text(names, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                                    Text(amount, style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+                    Column(
+                        Modifier.padding(TripSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                    ) {
+                        TripStatusTag("정산 보류", TripStatusTone.Warning)
+                        Text(
+                            "환산 필요 ${report.unconverted}건 · 결제자·분담 미완료 ${report.unallocated}건",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            "미완료 지출은 정산에서 제외했어요. 환율과 분담을 입력한 후 정산을 확인해 주세요.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary
+                        )
+                        TripSecondaryButton(
+                            label = if (showReview) "검토 목록 접기" else "지출별 환율·분담 검토",
+                            onClick = { showReview = !showReview },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (showReview) {
+                            entries.forEach { entry ->
+                                val reason = when {
+                                    convertedMinor(entry, report.baseCurrencyCode, entry.rateToBaseDecimal) == null ->
+                                        "환산 필요"
+                                    entry.payerParticipantId == null ||
+                                        entry.payerParticipantId !in balancesById -> "결제자 확인"
+                                    sharesByExpense[entry.id].isNullOrEmpty() ||
+                                        sharesByExpense[entry.id].orEmpty().any {
+                                            it.baseCurrencyCode != report.baseCurrencyCode
+                                        } -> "분담 확인"
+                                    else -> null
                                 }
-                            } else {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-                                    Text(names, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                                    Text(amount, Modifier.weight(1f), textAlign = TextAlign.End,
-                                        style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
-                                }
+                                SettlementExpenseLink(entry, onExpenseSplit, reason)
                             }
                         }
-                        Text("실제 송금은 진행되지 않습니다.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 }
             }
-            if (people.isEmpty()) {
-                TripEmptyState("등록한 동행자가 없습니다", "로컬 동행자를 먼저 등록해 주세요.")
-            }
             TripSectionHeading(
-                title = "참가자별 지불·부담",
-                supportingText = "분담이 확정된 " + report.includedExpenses + "건에 대한 금액"
+                title = "정산 제안 " + report.transfers.size + "건",
+                supportingText = "분담을 확정한 ${report.includedExpenses}건 기준"
             )
-            if (report.balances.isNotEmpty()) TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(TripSpacing.sm), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                    report.balances.forEachIndexed { index, balance ->
-                        if (index > 0) com.hebi.tripcanvas.designsystem.components.TripDivider()
-                        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                        Text(
-                            balance.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            "지불 " + displayMinor(balance.paidMinor, report.baseCurrencyCode) +
-                                " · 부담 " + displayMinor(balance.owedMinor, report.baseCurrencyCode),
-                            color = palette.textSecondary
-                        )
-                        Text(
-                            if (balance.netMinor >= 0) {
-                                "받을 금액 " + displayMinor(balance.netMinor, report.baseCurrencyCode)
-                            } else {
-                                "낼 금액 " + displayMinor(-balance.netMinor, report.baseCurrencyCode)
-                            },
-                            color = palette.textPrimary
-                        )
+            if (report.transfers.isEmpty()) {
+                Text(
+                    text = when {
+                        entries.isEmpty() -> "지출 내역에서 지출을 추가해 주세요."
+                        pending > 0 -> "미완료 지출을 확인하면 정산 금액을 다시 계산합니다."
+                        else -> "현재 정산할 금액이 없습니다."
+                    },
+                    color = palette.textSecondary
+                )
+            } else {
+                TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(TripSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                    ) {
+                        Text("보낼 사람 → 받을 사람", style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary)
+                        report.transfers.forEachIndexed { index, transfer ->
+                            if (index > 0) TripDivider()
+                            val from = balancesById.getValue(transfer.fromParticipantId).displayName
+                            val to = balancesById.getValue(transfer.toParticipantId).displayName
+                            ExpenseAmountLine(
+                                title = "$from → $to",
+                                amount = displayMinor(transfer.amountMinor, report.baseCurrencyCode)
+                            )
+                        }
+                        Text("실제 송금은 진행되지 않습니다.", style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary)
+                    }
+                }
+            }
+            if (report.balances.isNotEmpty()) {
+                TripSectionHeading("참가자별 지불·부담")
+                TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(TripSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                    ) {
+                        report.balances.forEachIndexed { index, balance ->
+                            if (index > 0) TripDivider()
+                            val net = balance.netMinor
+                            val currency = report.baseCurrencyCode
+                            val id = balance.participantId
+                            val expanded = selectedPerson == id
+                            ExpenseAmountLine(
+                                title = balance.displayName,
+                                amount = when {
+                                    net > 0 -> "받을 금액 " + displayMinor(net, currency)
+                                    net < 0 -> "낼 금액 " + displayMinor(-net, currency)
+                                    else -> "정산 차액 없음"
+                                }
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(TripSpacing.md),
+                                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                            ) {
+                                Text("지불 " + displayMinor(balance.paidMinor, currency),
+                                    style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                                Text("부담 " + displayMinor(balance.owedMinor, currency),
+                                    style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                            }
+                            TextButton(onClick = { selectedPerson = if (expanded) null else id }) {
+                                Text(if (expanded) "관련 지출 접기" else "관련 지출 보기")
+                            }
+                            if (expanded) {
+                                val linked = entries.filter { item ->
+                                    item.payerParticipantId == id ||
+                                        sharesByExpense[item.id].orEmpty().any { it.participantId == id }
+                                }
+                                if (linked.isEmpty()) {
+                                    Text("연결된 지출이 없습니다.", color = palette.textSecondary)
+                                }
+                                linked.forEach { entry -> SettlementExpenseLink(entry, onExpenseSplit) }
+                            }
                         }
                     }
                 }
@@ -207,7 +274,8 @@ fun TripSettlementScreen(
                     val date = confirmation!!.confirmedAtMillis
                     "확인 시각 " + DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                         .withZone(ZoneId.of("Asia/Seoul")).format(Instant.ofEpochMilli(date))
-                } else "현재 지출 내역을 기준으로 다시 계산했습니다."
+                } else if (entries.isEmpty()) "정산할 지출이 없습니다."
+                else "현재 지출 내역을 기준으로 다시 계산했습니다."
             )
             if (error != null) {
                 TripErrorState(
@@ -235,15 +303,33 @@ fun TripSettlementScreen(
                     }
                 )
             }
-            TripSectionHeading("지출별 환율·분담 검토")
-            entries.forEach { expense ->
-                TripSecondaryButton(
-                    label = expense.amountDecimal + " " + expense.currencyCode + " · 환율·분담 설정",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onExpenseSplit(expense.id) }
-                )
+            if (pending == 0 && entries.isNotEmpty()) {
+                TripSectionHeading("지출별 환율·분담 검토")
+                entries.forEach { entry -> SettlementExpenseLink(entry, onExpenseSplit) }
             }
 
         }
+    }
+}
+
+@Composable
+private fun SettlementExpenseLink(
+    expense: ExpenseEntity,
+    onExpenseSplit: (String) -> Unit,
+    reason: String? = null
+) {
+    val p = TripDesign.palette
+    Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+        Text(
+            expense.occurredAtLocal.replace("T", " ").take(16) + " · " +
+                ExpenseCategory.valueOf(expense.category).label + reason?.let { " · $it" }.orEmpty(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (reason == null) p.textSecondary else p.warning
+        )
+        TripSecondaryButton(
+            label = expense.amountDecimal + " " + expense.currencyCode + " · 환율·분담 설정",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onExpenseSplit(expense.id) }
+        )
     }
 }
