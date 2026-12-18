@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.calculateSettlement
@@ -46,7 +48,8 @@ fun TripSettlementScreen(
     finance: TripFinanceRepository,
     onBack: () -> Unit,
     onParticipants: () -> Unit,
-    onExpenseSplit: (String) -> Unit
+    onExpenseSplit: (String) -> Unit,
+    onExpenses: (() -> Unit)? = null
 ) {
     val palette = TripDesign.palette
     val scope = rememberCoroutineScope()
@@ -69,6 +72,19 @@ fun TripSettlementScreen(
 
     TripPageFrame(
         title = "동행자 정산", onBack = onBack, contentSpacing = TripSpacing.sm,
+        trailingActions = {
+            TextButton(onClick = onParticipants, enabled = !busy) {
+                Text("동행자 관리")
+            }
+        },
+        viewSwitcher = if (onExpenses == null) null else {
+            {
+                TripViewSwitch(
+                    firstLabel = "지출 내역", secondLabel = "동행자 정산",
+                    secondSelected = true, onFirst = onExpenses, onSecond = {}
+                )
+            }
+        },
         bottomAction = {
             summary?.let { report ->
                 TripPrimaryButton(
@@ -96,8 +112,8 @@ fun TripSettlementScreen(
         } else {
             val report = requireNotNull(summary)
             TripSectionHeading(
-                title = "정산 · " + trip!!.currencyCode,
-                supportingText = "참가자별 지불액과 부담액으로 계산합니다."
+                title = trip!!.title,
+                supportingText = "기본 통화 " + trip!!.currencyCode
             )
             if (report.unconverted > 0 || report.unallocated > 0) {
                 TripErrorState(
@@ -219,11 +235,6 @@ fun TripSettlementScreen(
                     }
                 )
             }
-            TripSecondaryButton(
-                label = "동행자 관리",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onParticipants
-            )
             TripSectionHeading("지출별 환율·분담 검토")
             entries.forEach { expense ->
                 TripSecondaryButton(

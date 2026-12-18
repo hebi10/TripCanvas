@@ -51,7 +51,7 @@ class TripCanvasFirstLaunchTest {
                 awaitVisible(By.text("등록된 여행이 없습니다"), "empty home")
                 assertTrue(runBlocking { preferences.preferences.first().onboardingCompleted })
                 capture("01-first-home-empty")
-                navigator.clickVisible(By.text("새 여행 만들기"), "새 여행 만들기", "여행 기본 정보")
+                navigator.clickVisible(By.text("첫 여행 만들기"), "첫 여행 만들기", "여행 기본 정보")
                 awaitVisible(By.text("여행 기본 정보"), "create form")
                 capture("02-create-trip-light")
                 val startDate = By.textStartsWith("시작일 *")

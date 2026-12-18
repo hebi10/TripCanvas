@@ -89,9 +89,12 @@ class TripCanvas3AMapTest {
                 awaitText("제주 장소 여행")
                 capture("01-home-light")
                 click("제주 장소 여행")
-                awaitText("지도 열기")
+                awaitText("일정·지도 열기")
                 capture("02-workspace-light")
-                click("지도 열기")
+                click("일정·지도 열기")
+                awaitText("여행 일정")
+                navigator.clickVisible(By.desc("지도 보기"), "지도 보기", "여행 지도")
+                click("전체")
                 awaitText("여행 지도")
                 awaitRenderedMapPins(scenario)
                 assertOverviewPinsInsideMap(
@@ -239,13 +242,13 @@ class TripCanvas3AMapTest {
                 device.pressBack()
                 awaitText("여행 지도")
                 device.pressBack()
-                awaitText("지도 열기")
+                awaitText("여행 한눈에")
 
                 runBlocking {
                     tripPreferencesRepository(context).saveThemeMode(TripThemeMode.Dark)
                 }
-                awaitText("지도 열기")
-                click("지도 열기")
+                awaitText("일정·지도 열기")
+                click("일정·지도 열기")
                 awaitText("여행 지도")
                 capture("08-map-dark")
                 device.executeShellCommand("settings put system font_scale 1.6")

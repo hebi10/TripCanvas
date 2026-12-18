@@ -53,6 +53,8 @@ import com.hebi.tripcanvas.designsystem.responsive.TripWindowWidth
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
+import androidx.compose.material3.TextButton
 import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -95,7 +97,9 @@ fun TripMapScreen(
     onSearch: (() -> Unit)?,
     onManagePlaces: () -> Unit,
     onPlace: (String) -> Unit,
-    onSchedule: (String) -> Unit
+    onSchedule: (String) -> Unit,
+    onTimeline: (() -> Unit)? = null,
+    onDateChanged: (String) -> Unit = {}
 ) {
     val p = TripDesign.palette
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
@@ -106,11 +110,15 @@ fun TripMapScreen(
         .collectAsState(initial = null)
     val savedPlaces = placesResult.orEmpty()
     val schedules = schedulesResult.orEmpty()
-    var selectedDate by rememberSaveable(tripId) { mutableStateOf(initialDate) }
+    var standaloneDate by rememberSaveable(tripId) { mutableStateOf(initialDate) }
+    val selectedDate = if (onTimeline == null) standaloneDate else initialDate
+    fun selectDate(date: String) {
+        if (onTimeline == null) standaloneDate = date else onDateChanged(date)
+    }
     var selectedId by rememberSaveable(tripId) {
         mutableStateOf(initialPlaceId.takeUnless { it == "all" }.orEmpty())
     }
-    val dates = schedules.map { it.date }.distinct().sorted()
+    val dates = (schedules.map { it.date } + listOfNotNull(selectedDate.takeUnless { it == "all" })).distinct().sorted()
     val dateItems = schedules.filter { selectedDate == "all" || it.date == selectedDate }
     val selectedPlaces = dateItems.mapNotNull { it.placeId }.toSet()
     val visiblePlaces = if (selectedDate == "all") savedPlaces
@@ -136,7 +144,18 @@ fun TripMapScreen(
     }
 
     val compactMapHeight = (LocalConfiguration.current.screenHeightDp * 0.40f).coerceIn(240f, 360f).dp
-    TripPageFrame(title = "여행 지도", onBack = onBack, contentSpacing = TripSpacing.sm) {
+    TripPageFrame(
+        title = "여행 지도", onBack = onBack, contentSpacing = TripSpacing.sm,
+        trailingActions = { TextButton(onClick = onManagePlaces) { Text("저장 장소") } },
+        viewSwitcher = if (onTimeline == null) null else {
+            {
+                TripViewSwitch(
+                    firstLabel = "타임라인", secondLabel = "지도", secondSelected = true,
+                    onFirst = onTimeline, onSecond = {}
+                )
+            }
+        }
+    ) {
         if (trip == null) {
             TripEmptyState("여행 정보를 확인하는 중", "잠시 후 다시 확인해 주세요.")
         } else {
@@ -145,12 +164,12 @@ fun TripMapScreen(
                 supportingText = "저장한 장소 · 날짜별 일정"
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                TripChoiceChip("전체", selectedDate == "all", onClick = { selectedDate = "all" })
+                TripChoiceChip("전체", selectedDate == "all", onClick = { selectDate("all") })
                 dates.forEach { date ->
                     TripChoiceChip(
                         label = date,
                         selected = selectedDate == date,
-                        onClick = { selectedDate = date }
+                        onClick = { selectDate(date) }
                     )
                 }
             }

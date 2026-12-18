@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,7 +33,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -56,7 +57,6 @@ import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
-import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.components.TripStatusTone
@@ -103,11 +103,13 @@ fun TripDayScreen(
     onMap: (String) -> Unit = {},
     onWallpaper: ((String) -> Unit)? = null,
     savedScheduleDate: String? = null,
-    onSavedScheduleDateConsumed: () -> Unit = {}
+    onSavedScheduleDateConsumed: () -> Unit = {},
+    activeDate: String,
+    onDateChanged: (String) -> Unit
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
-    var selectedDate by rememberSaveable(tripId) { mutableStateOf("") }
+    val selectedDate = activeDate
     var refresh by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var failedAction by remember { mutableStateOf(false) }
@@ -127,13 +129,16 @@ fun TripDayScreen(
         val end = LocalDate.parse(current.endDate)
         if (savedScheduleDate != null) {
             val savedDate = runCatching { LocalDate.parse(savedScheduleDate) }.getOrNull()
-            if (savedDate != null && savedDate in start..end) selectedDate = savedScheduleDate
             onSavedScheduleDateConsumed()
+            if (savedDate != null && savedDate in start..end) {
+                onDateChanged(savedScheduleDate)
+                return@LaunchedEffect
+            }
         }
         val oldDate = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
         if (oldDate == null || oldDate.isBefore(start) || oldDate.isAfter(end)) {
             val today = Instant.now().atZone(ZoneId.of(current.timeZoneId)).toLocalDate()
-            selectedDate = today.coerceIn(start, end).toString()
+            onDateChanged(today.coerceIn(start, end).toString())
         }
     }
     val itemsFlow = remember(itineraryRepository, tripId, selectedDate, refresh) {
@@ -150,7 +155,17 @@ fun TripDayScreen(
     TripPageFrame(
         title = "여행 일정",
         onBack = onBack,
+        viewSwitcher = {
+            TripViewSwitch(
+                firstLabel = "타임라인", secondLabel = "지도", secondSelected = false,
+                onFirst = {}, onSecond = { if (selectedDate.isNotEmpty() && !busy) onMap(selectedDate) }
+            )
+        },
         trailingActions = {
+            TextButton(
+                onClick = onPlaces, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "저장 장소 관리" }
+            ) { Text("저장 장소") }
             if (onWallpaper != null && trip != null && selectedDate.isNotBlank()) {
                 var showMenu by remember { mutableStateOf(false) }
                 Box {
@@ -210,7 +225,7 @@ fun TripDayScreen(
                             label = "${date.monthValue}/${date.dayOfMonth} " +
                                 date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.KOREAN),
                             selected = date == selected,
-                            onClick = { selectedDate = date.toString() },
+                            onClick = { onDateChanged(date.toString()) },
                             modifier = modifier
                         )
                     }
@@ -232,44 +247,18 @@ fun TripDayScreen(
                     onDateSelected = { chosen ->
                         val date = LocalDate.parse(chosen)
                         if (!date.isBefore(start) && !date.isAfter(end)) {
-                            selectedDate = chosen
+                            onDateChanged(chosen)
                         } else {
                             failedAction = true
                         }
                     }
                 )
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val dateHeading: @Composable (Modifier) -> Unit = { modifier ->
-                        Column(modifier, verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                            Text(
-                                text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
-                                    selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = p.textPrimary
-                            )
-                            Text("여행 " + (selected.toEpochDay() - start.toEpochDay() + 1) + "일차",
-                                style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                        }
-                    }
-                    val mapButton: @Composable () -> Unit = {
-                        TripSecondaryButton(label = "지도에서 보기", onClick = { onMap(selectedDate) })
-                    }
-                    if (maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.3f) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                            dateHeading(Modifier.fillMaxWidth())
-                            mapButton()
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                        ) {
-                            dateHeading(Modifier.weight(1f))
-                            mapButton()
-                        }
-                    }
-                }
+                Text(
+                    text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
+                        selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = p.textPrimary
+                )
             }
             if (failedAction) {
                 TripErrorState(
@@ -411,11 +400,6 @@ fun TripDayScreen(
                     }
                 }
             }
-             TripSecondaryButton(
-                label = "저장 장소 관리",
-                onClick = onPlaces,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
     deleteTarget?.let { target ->

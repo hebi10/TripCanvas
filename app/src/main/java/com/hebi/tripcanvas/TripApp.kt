@@ -55,12 +55,12 @@ import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.theme.TripThemeMode
 import com.hebi.tripcanvas.designsystem.theme.isTripDarkMode
 import com.hebi.tripcanvas.navigation.TripDestinations
+import com.hebi.tripcanvas.navigation.TripPage
+import com.hebi.tripcanvas.navigation.TripWorkspaceHost
 import com.hebi.tripcanvas.screens.BackupScreen
 import com.hebi.tripcanvas.screens.ChecklistScreen
 import com.hebi.tripcanvas.screens.ExpenseFormScreen
-import com.hebi.tripcanvas.screens.ExpenseListScreen
 import com.hebi.tripcanvas.screens.ExpenseSplitScreen
-import com.hebi.tripcanvas.screens.TripSettlementScreen
 import com.hebi.tripcanvas.screens.TripParticipantsScreen
 import com.hebi.tripcanvas.screens.TripBookingsScreen
 import com.hebi.tripcanvas.screens.BookingFormScreen
@@ -68,7 +68,6 @@ import com.hebi.tripcanvas.screens.HomeScreen
 import com.hebi.tripcanvas.screens.PlaceFormScreen
 import com.hebi.tripcanvas.screens.PlaceListScreen
 import com.hebi.tripcanvas.screens.ScheduleFormScreen
-import com.hebi.tripcanvas.screens.TripDayScreen
 import com.hebi.tripcanvas.screens.TripFormScreen
 import com.hebi.tripcanvas.screens.SettingsScreen
 import com.hebi.tripcanvas.screens.TripWorkspaceScreen
@@ -98,7 +97,8 @@ private const val SAVED_SCHEDULE_DATE = "savedScheduleDate"
 
 private fun NavController.finishScheduleEdit(date: String) {
     previousBackStackEntry?.let { previous ->
-        if (previous.destination.route == TripDestinations.DayRoute ||
+        if (previous.destination.route == TripDestinations.WorkspaceRoute ||
+            previous.destination.route == TripDestinations.DayRoute ||
             previous.destination.route == TripDestinations.WallpaperRoute
         ) {
             previous.savedStateHandle[SAVED_SCHEDULE_DATE] = date
@@ -371,64 +371,30 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 }
                             }
                         }
-                        composable(
-                            route = TripDestinations.WorkspaceRoute,
-                            arguments = listOf(navArgument("tripId") {
-                                type = NavType.StringType
-                            })
-                        ) { entry ->
-                            val tripId = entry.arguments?.getString("tripId")
-                            TripWorkspaceScreen(
-                                onBack = { navController.popBackStack() },
-                                isPreview = false,
-                                repository = tripRepository,
-                                journal = travelJournalRepository,
-                                tripId = tripId,
-                                onEdit = {
-                                    if (tripId != null) {
-                                        navController.navigate(TripDestinations.editTrip(tripId))
-                                    }
-                                },
-                                itineraryRepository = itineraryRepository,
-                                onSchedule = {
-                                    if (tripId != null) {
-                                        navController.navigate(TripDestinations.day(tripId))
-                                    }
-                                },
-                                onPlaces = {
-                                    if (tripId != null) {
-                                        navController.navigate(TripDestinations.places(tripId))
-                                    }
-                                },
-                                onMap = {
-                                    if (tripId != null) navController.navigate(TripDestinations.map(tripId))
-                                },
-                                checklistRepository = checklistRepository,
-                                expenseRepository = expenseRepository,
-                                onChecklist = {
-                                    if (tripId != null) {
-                                        navController.navigate(TripDestinations.checklist(tripId))
-                                    }
-                                },
-                                onExpenses = {
-                                    if (tripId != null) {
-                                        navController.navigate(TripDestinations.expenses(tripId))
-                                    }
-                                },
-                                onSettlement = {
-                                    if (tripId != null) navController.navigate(TripDestinations.settlement(tripId))
-                                },
-                                onParticipants = {
-                                    if (tripId != null) navController.navigate(TripDestinations.participants(tripId))
-                                },
-                                onBookings = {
-                                    if (tripId != null) navController.navigate(TripDestinations.bookings(tripId))
-                                },
-                                onLive = { if (tripId != null) navController.navigate(TripDestinations.live(tripId)) },
-                                onMemories = { if (tripId != null) navController.navigate(TripDestinations.memories(tripId)) },
-                                onReport = { if (tripId != null) navController.navigate(TripDestinations.report(tripId)) },
-                                onWallpaper = { if (tripId != null) navController.navigate(TripDestinations.wallpaper(tripId)) }
-                            )
+                        // Legacy route names also resolve into the trip-scoped tab shell on state restoration.
+                        mapOf(
+                            TripDestinations.WorkspaceRoute to TripPage.Summary,
+                            TripDestinations.DayRoute to TripPage.Day,
+                            TripDestinations.ExpensesRoute to TripPage.Expenses,
+                            TripDestinations.SettlementRoute to TripPage.Settlement
+                        ).forEach { (route, initial) ->
+                            composable(
+                                route = route,
+                                arguments = listOf(navArgument("tripId") { type = NavType.StringType })
+                            ) { entry ->
+                                val tripId = requireNotNull(entry.arguments?.getString("tripId"))
+                                val savedDate by entry.savedStateHandle
+                                    .getStateFlow(SAVED_SCHEDULE_DATE, "").collectAsState()
+                                TripWorkspaceHost(
+                                    tripId = tripId, initial = initial, nav = navController,
+                                    trips = tripRepository, itinerary = itineraryRepository, places = placeRepository,
+                                    expenses = expenseRepository, finance = tripFinanceRepository,
+                                    checklist = checklistRepository, bookings = bookingRepository,
+                                    journal = travelJournalRepository, search = externalPlaceSearchAction(tripId),
+                                    savedDate = savedDate.takeIf(String::isNotBlank),
+                                    consumeDate = { entry.savedStateHandle[SAVED_SCHEDULE_DATE] = "" }
+                                )
+                            }
                         }
                         composable(
                             route = TripDestinations.LiveRoute,
@@ -492,34 +458,6 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             )
                         }
                         composable(
-                            route = TripDestinations.ExpensesRoute,
-                            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
-                        ) { entry ->
-                            val tripId = requireNotNull(entry.arguments?.getString("tripId"))
-                            ExpenseListScreen(
-                                tripId = tripId,
-                                trips = tripRepository,
-                                repository = expenseRepository,
-                                places = placeRepository,
-                                onBack = { navController.popBackStack() },
-                                onNew = {
-                                    navController.navigate(TripDestinations.newExpense(tripId))
-                                },
-                                onEdit = { expenseId ->
-                                    navController.navigate(TripDestinations.editExpense(tripId, expenseId))
-                                },
-                                onSplit = { id ->
-                                    navController.navigate(TripDestinations.expenseSplit(tripId, id))
-                                },
-                                onSettlement = {
-                                    navController.navigate(TripDestinations.settlement(tripId))
-                                },
-                                onParticipants = {
-                                    navController.navigate(TripDestinations.participants(tripId))
-                                }
-                            )
-                        }
-                        composable(
                             route = TripDestinations.NewExpenseRoute,
                             arguments = listOf(
                                 navArgument("tripId") { type = NavType.StringType },
@@ -571,25 +509,6 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 tripId = tripId,
                                 repository = tripFinanceRepository,
                                 onBack = { navController.popBackStack() }
-                            )
-                        }
-                        composable(
-                            route = TripDestinations.SettlementRoute,
-                            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
-                        ) { entry ->
-                            val tripId = requireNotNull(entry.arguments?.getString("tripId"))
-                            TripSettlementScreen(
-                                tripId = tripId,
-                                trips = tripRepository,
-                                expenses = expenseRepository,
-                                finance = tripFinanceRepository,
-                                onBack = { navController.popBackStack() },
-                                onParticipants = {
-                                    navController.navigate(TripDestinations.participants(tripId))
-                                },
-                                onExpenseSplit = { id ->
-                                    navController.navigate(TripDestinations.expenseSplit(tripId, id))
-                                }
                             )
                         }
                         composable(
@@ -660,34 +579,6 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 repository = bookingRepository,
                                 onBack = { navController.popBackStack() },
                                 onSaved = { navController.popBackStack() }
-                            )
-                        }
-                        composable(
-                            route = TripDestinations.DayRoute,
-                            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
-                        ) { entry ->
-                            val tripId = requireNotNull(entry.arguments?.getString("tripId"))
-                            val savedDate by entry.savedStateHandle
-                                .getStateFlow(SAVED_SCHEDULE_DATE, "").collectAsState()
-                            TripDayScreen(
-                                tripRepository = tripRepository,
-                                itineraryRepository = itineraryRepository,
-                                placeRepository = placeRepository,
-                                tripId = tripId,
-                                onBack = { navController.popBackStack() },
-                                onAdd = { date ->
-                                    navController.navigate(TripDestinations.newSchedule(tripId, date))
-                                },
-                                onEdit = { id ->
-                                    navController.navigate(TripDestinations.editSchedule(tripId, id))
-                                },
-                                onPlaces = { navController.navigate(TripDestinations.places(tripId)) },
-                                onMap = { date ->
-                                    navController.navigate(TripDestinations.map(tripId, date))
-                                },
-                                onWallpaper = { date -> navController.navigate(TripDestinations.wallpaper(tripId, date)) },
-                                savedScheduleDate = savedDate.takeIf(String::isNotBlank),
-                                onSavedScheduleDateConsumed = { entry.savedStateHandle[SAVED_SCHEDULE_DATE] = "" }
                             )
                         }
                         composable(

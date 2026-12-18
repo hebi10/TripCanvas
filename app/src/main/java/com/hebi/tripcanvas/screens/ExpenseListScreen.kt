@@ -37,6 +37,7 @@ import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripTextField
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import com.hebi.tripcanvas.designsystem.responsive.TripAdaptiveContainer
 import com.hebi.tripcanvas.designsystem.responsive.TripWindowWidth
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
@@ -117,6 +118,17 @@ fun ExpenseListScreen(
     TripPageFrame(
         title = "예산·경비",
         onBack = onBack,
+        trailingActions = {
+            TextButton(onClick = onParticipants, enabled = !working) {
+                Text("동행자 관리")
+            }
+        },
+        viewSwitcher = {
+            TripViewSwitch(
+                firstLabel = "지출 내역", secondLabel = "동행자 정산",
+                secondSelected = false, onFirst = {}, onSecond = onSettlement
+            )
+        },
         contentSpacing = TripSpacing.sm,
         bottomAction = {
             TripPrimaryButton(label = "지출 추가", modifier = Modifier.fillMaxWidth(),
@@ -329,20 +341,6 @@ fun ExpenseListScreen(
                     onRetry = { actionError = null }
                 )
             }
-            TripSectionHeading(
-                title = "동행자·정산",
-                supportingText = "참가자 관리와 비용 정산은 별도로 확인할 수 있습니다."
-            )
-            TripSecondaryButton(
-                label = "동행자 정산",
-                onClick = onSettlement,
-                modifier = Modifier.fillMaxWidth()
-            )
-            TripSecondaryButton(
-                label = "동행자 관리",
-                onClick = onParticipants,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 
