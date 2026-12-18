@@ -152,7 +152,7 @@ class TripCanvas2CScreenshotTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 awaitText("여행 40개")
                 awaitText("목록 여행 0")
-                awaitText("1 / 1")
+                awaitText("1 / 1", By.textContains("1 / 1"))
                 report.appendText("launch_to_visible_summary_ms=" +
                     (android.os.SystemClock.elapsedRealtime() - start) + "\n")
                 measureScroll(scenario, report, "home_40", "목록 여행 ")
@@ -401,8 +401,8 @@ class TripCanvas2CScreenshotTest {
     fun captureRealMainActivityAndExerciseMvp() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitText("제주 주말 여행")
-            awaitText("KRW 12,500")
-            awaitText("1 / 3")
+            awaitText("KRW 12,500", By.textContains("KRW 12,500"))
+            awaitText("1 / 3", By.textContains("1 / 3"))
             capture("01-home-light")
             assertStatusBarBackground(dark = false)
             val today = LocalDate.now(ZoneId.of("Asia/Seoul"))
@@ -463,8 +463,8 @@ class TripCanvas2CScreenshotTest {
             click("11/20 금")
             awaitText("11월 20일 · 금요일")
             awaitText("공항 도착")
-            awaitText("10:00")
-            awaitText("10:30")
+            awaitText("10:00", By.textContains("10:00"))
+            awaitText("10:30", By.textContains("10:30"))
             assertTrue(
                 "짧은 여행에서 중복 날짜 선택기를 노출하면 안 됩니다.",
                 !device.hasObject(By.text("다른 날짜 선택"))
@@ -519,8 +519,13 @@ class TripCanvas2CScreenshotTest {
             } else {
                 awaitText("오늘의 여행")
             }
-            awaitText("경비")
-            awaitText("KRW 12,500")
+            if (today.isBefore(LocalDate.parse("2026-11-20"))) {
+                awaitText("예산")
+                awaitText("지출 KRW 12,500")
+            } else {
+                awaitText("경비")
+                awaitText("KRW 12,500")
+            }
             awaitText("보관함 열기")
             awaitText("경비·정산 열기")
             capture("02-workspace-light")
@@ -622,13 +627,7 @@ class TripCanvas2CScreenshotTest {
             openScreen("지출 추가", "지출 정보")
             awaitText("지출 일시")
             capture("09-expense-create-form")
-            repeat(12) {
-                if (!device.hasObject(By.text("지출 저장"))) {
-                    val scrollView = device.findObject(By.scrollable(true))
-                        ?: throw AssertionError("지출 입력 화면의 스크롤 영역을 찾지 못했습니다.")
-                    scrollView.scroll(Direction.DOWN, 0.75f)
-                }
-            }
+            awaitText("최대 2,000자")
             awaitText("지출 저장")
             capture("09a-expense-form-bottom")
             click("지출 저장")
@@ -871,7 +870,7 @@ class TripCanvas2CScreenshotTest {
             awaitText(placeName)
             assertTrue(runBlocking { database.backupDao().snapshot().places.any { it.id == saved.id } })
             navigator.clickVisible(By.desc("상세: $placeName"), "장소 상세", "장소 상세")
-            awaitText("좌표 없음 · 지도 핀 미표시")
+            awaitText("지도에 표시할 위치가 없어요. 일정에는 그대로 사용할 수 있어요.")
             capture("p05-place-detail-light")
             navigator.clickVisible(By.text("장소 편집"), "장소 편집", "장소 정보")
             awaitText("장소 정보")
@@ -1082,7 +1081,8 @@ class TripCanvas2CScreenshotTest {
                 )
             }
             awaitText("현지 숙소")
-            assertTrue("오늘 화면에 예약번호가 노출됐습니다.", !device.hasObject(By.text("QA-HIDDEN-REF")))
+            assertTrue("오늘 화면에 예약번호가 노출됐습니다.", !device.hasObject(By.textContains("QA-HIDDEN-REF")) &&
+                !device.hasObject(By.descContains("QA-HIDDEN-REF")))
             navigator.clickVisible(By.text("예약 상세·편집"), "예약 상세·편집", "예약 정보")
             awaitText("현지 시각  18:15")
             device.pressBack()

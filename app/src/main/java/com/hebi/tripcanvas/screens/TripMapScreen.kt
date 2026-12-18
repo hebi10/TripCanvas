@@ -25,7 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -102,7 +105,7 @@ fun TripMapScreen(
     onPlace: (String) -> Unit,
     onSchedule: (String) -> Unit,
     onTimeline: (() -> Unit)? = null,
-    onDateChanged: (String) -> Unit = {},
+    onDateChanged: (String) -> Unit,
     onFocusChanged: ((String) -> Unit)? = null
 ) {
     val p = TripDesign.palette
@@ -114,10 +117,17 @@ fun TripMapScreen(
         .collectAsState(initial = null)
     val savedPlaces = placesResult.orEmpty()
     val schedules = schedulesResult.orEmpty()
-    var standaloneDate by rememberSaveable(tripId) { mutableStateOf(initialDate) }
-    val selectedDate = if (onTimeline == null) standaloneDate else initialDate
-    fun selectDate(date: String) {
-        if (onTimeline == null) standaloneDate = date else onDateChanged(date)
+    val current = trip
+    val start = current?.let { LocalDate.parse(it.startDate) }
+    val end = current?.let { LocalDate.parse(it.endDate) }
+    val selectedDate = if (initialDate == "all" || start == null || end == null) {
+        initialDate
+    } else {
+        runCatching { LocalDate.parse(initialDate) }.getOrDefault(start).coerceIn(start, end).toString()
+    }
+    LaunchedEffect(initialDate, selectedDate) {
+        // A trip edit can invalidate the restored filter. Correct both map and timeline.
+        if (selectedDate != initialDate) onDateChanged(selectedDate)
     }
     var localFocus by rememberSaveable(tripId) {
         mutableStateOf(initialPlaceId.takeUnless { it == "all" }.orEmpty())
@@ -142,7 +152,7 @@ fun TripMapScreen(
         PlacePin(place, label)
     }
     val focusedPlace = visiblePlaces.firstOrNull { it.id == selectedId }
-    val selectionReady = placesResult != null && (selectedDate == "all" || schedulesResult != null)
+    val selectionReady = current != null && placesResult != null && schedulesResult != null
     LaunchedEffect(visiblePlaces, selectedId, selectionReady) {
         if (selectionReady) {
             val retained = retainedMapPlaceSelection(selectedId, visiblePlaces.map { it.id })
@@ -150,7 +160,13 @@ fun TripMapScreen(
         }
     }
 
-    val compactMapHeight = (LocalConfiguration.current.screenHeightDp * 0.40f).coerceIn(240f, 360f).dp
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val compactMapHeight = (configuration.screenHeightDp * 0.40f).coerceIn(240f, 360f).dp
+    var availableHeight by remember(
+        tripId, selectedDate, configuration.screenWidthDp, configuration.screenHeightDp,
+        density.fontScale, pins.isNotEmpty()
+    ) { mutableStateOf<Dp?>(null) }
     TripPageFrame(
         title = "여행 지도", onBack = onBack, contentSpacing = TripSpacing.sm,
         trailingActions = { TextButton(onClick = onManagePlaces) { Text("저장 장소") } },
@@ -163,19 +179,22 @@ fun TripMapScreen(
             }
         }
     ) {
-        if (trip == null || !selectionReady || schedulesResult == null) {
+        if (current == null || start == null || end == null || !selectionReady) {
             TripLoadingState("여행과 저장 장소를 불러오는 중")
         } else {
-            val start = LocalDate.parse(requireNotNull(trip).startDate)
-            val end = LocalDate.parse(requireNotNull(trip).endDate)
             val pivot = if (selectedDate == "all") {
-                LocalDate.now(java.time.ZoneId.of(requireNotNull(trip).timeZoneId)).coerceIn(start, end)
+                LocalDate.now(java.time.ZoneId.of(current.timeZoneId)).coerceIn(start, end)
             } else {
-                runCatching { LocalDate.parse(selectedDate) }.getOrDefault(start).coerceIn(start, end)
+                LocalDate.parse(selectedDate)
+            }
+            var dateError by remember(selectedDate, start, end) { mutableStateOf<String?>(null) }
+            fun selectDate(date: String) {
+                dateError = null
+                onDateChanged(date)
             }
             val dates = visibleScheduleDates(start, end, pivot).map { it.toString() }
             TripSectionHeading(
-                title = requireNotNull(trip).title,
+                title = current.title,
                 supportingText = "저장한 장소 · 날짜별 일정"
             )
             FlowRow(
@@ -193,9 +212,10 @@ fun TripMapScreen(
             }
             if (scheduleUsesDatePicker(start, end)) {
                 TripDateField(
-                    label = "다른 날짜 선택", date = pivot.toString(), error = null,
+                    label = "다른 날짜 선택", date = pivot.toString(), error = dateError,
                     onDateSelected = { date ->
-                        selectDate(LocalDate.parse(date).coerceIn(start, end).toString())
+                        if (LocalDate.parse(date) in start..end) selectDate(date)
+                        else dateError = "여행 기간 $start ~ $end 안에서 날짜를 선택해 주세요."
                     }
                 )
             }
@@ -205,7 +225,19 @@ fun TripMapScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = p.textSecondary
             )
-            TripAdaptiveContainer(modifier = Modifier.fillMaxWidth()) { width ->
+            TripAdaptiveContainer(
+                modifier = Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
+                    // Measure below the wrapped date chips once. Scrolling must not resize the map.
+                    if (availableHeight == null && pins.isNotEmpty()) {
+                        val visible = coordinates.boundsInWindow()
+                        if (visible.height > 0f && visible.top <= coordinates.positionInWindow().y + 1f) {
+                            availableHeight = with(density) { visible.height.toDp() }
+                        }
+                    }
+                }
+            ) { width ->
+                val preferred = if (width == TripWindowWidth.Compact) compactMapHeight else 470.dp
+                val mapHeight = (availableHeight ?: preferred).coerceIn(160.dp, preferred)
                 if (width == TripWindowWidth.Compact) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -214,7 +246,7 @@ fun TripMapScreen(
                         TripMapPane(
                             pins = pins,
                             selectedId = selectedId,
-                            mapHeight = compactMapHeight,
+                            mapHeight = mapHeight,
                             onPinClick = { focusPlace(it) }
                         )
                         Text("핀 구분: 확정 일정 / 후보 일정 / 저장 장소. 좌표가 없는 장소는 목록에서 확인합니다.",
@@ -257,7 +289,7 @@ fun TripMapScreen(
                                 TripMapPane(
                                     pins = pins,
                                     selectedId = selectedId,
-                                    mapHeight = 470.dp,
+                                    mapHeight = mapHeight,
                                     onPinClick = { focusPlace(it) }
                                 )
                                 Text("핀 구분: 확정 일정 / 후보 일정 / 저장 장소. 좌표가 없는 장소는 목록에서 확인합니다.",

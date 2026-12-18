@@ -96,11 +96,19 @@ private const val SELECTED_PLACE_ID = "selectedPlaceId"
 private const val SAVED_SCHEDULE_DATE = "savedScheduleDate"
 private const val OPEN_TIMELINE = "openTimeline"
 
+// Older navigation stacks may restore any of these routes as the tab host.
+private val workspacePages = mapOf(
+    TripDestinations.WorkspaceRoute to TripPage.Summary,
+    TripDestinations.DayRoute to TripPage.Day,
+    TripDestinations.ExpensesRoute to TripPage.Expenses,
+    TripDestinations.SettlementRoute to TripPage.Settlement
+)
+
 private fun NavController.finishScheduleEdit(date: String) {
     previousBackStackEntry?.let { previous ->
-        if (previous.destination.route == TripDestinations.WorkspaceRoute ||
-            previous.destination.route == TripDestinations.DayRoute ||
-            previous.destination.route == TripDestinations.WallpaperRoute
+        val route = previous.destination.route
+        if (route != null && (route in workspacePages || route == TripDestinations.MapRoute ||
+            route == TripDestinations.WallpaperRoute)
         ) {
             previous.savedStateHandle[SAVED_SCHEDULE_DATE] = date
         }
@@ -372,13 +380,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 }
                             }
                         }
-                        // Legacy route names also resolve into the trip-scoped tab shell on state restoration.
-                        mapOf(
-                            TripDestinations.WorkspaceRoute to TripPage.Summary,
-                            TripDestinations.DayRoute to TripPage.Day,
-                            TripDestinations.ExpensesRoute to TripPage.Expenses,
-                            TripDestinations.SettlementRoute to TripPage.Settlement
-                        ).forEach { (route, initial) ->
+                        workspacePages.forEach { (route, initial) ->
                             composable(
                                 route = route,
                                 arguments = listOf(navArgument("tripId") { type = NavType.StringType })
@@ -420,9 +422,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 onViewSchedule = {
                                     val previous = navController.previousBackStackEntry
                                     if (previous != null && previous.arguments?.getString("tripId") == id &&
-                                        previous.destination.route in setOf(TripDestinations.WorkspaceRoute,
-                                            TripDestinations.DayRoute, TripDestinations.ExpensesRoute,
-                                            TripDestinations.SettlementRoute)
+                                        previous.destination.route?.let { it in workspacePages } == true
                                     ) {
                                         previous.savedStateHandle[OPEN_TIMELINE] = true
                                         navController.popBackStack()
@@ -746,9 +746,13 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             )
                         ) { entry ->
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
+                            val mapDate by entry.savedStateHandle.getStateFlow(
+                                SAVED_SCHEDULE_DATE, entry.arguments?.getString("date") ?: "all"
+                            ).collectAsState()
                             TripMapScreen(
                                 tripId = tripId,
-                                initialDate = entry.arguments?.getString("date") ?: "all",
+                                initialDate = mapDate,
+                                onDateChanged = { entry.savedStateHandle[SAVED_SCHEDULE_DATE] = it },
                                 initialPlaceId = entry.arguments?.getString("focusId") ?: "all",
                                 trips = tripRepository,
                                 places = placeRepository,

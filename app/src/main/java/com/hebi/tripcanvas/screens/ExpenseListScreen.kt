@@ -56,6 +56,8 @@ import com.hebi.tripcanvas.domain.calculateExpenseTotals
 import com.hebi.tripcanvas.domain.convertedMinor
 import com.hebi.tripcanvas.domain.displayMinor
 import com.hebi.tripcanvas.domain.displayMoney
+import com.hebi.tripcanvas.domain.validCurrency
+import com.hebi.tripcanvas.domain.validateExchangeRate
 import com.hebi.tripcanvas.domain.validateMoney
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.math.BigDecimal
@@ -63,6 +65,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+// A missing conversion can also mean the amount cannot fit in the settlement's minor units.
+internal fun ExpenseEntity.exceedsSettlementRange(baseCurrency: String): Boolean {
+    if (validCurrency(currencyCode) == null || validCurrency(baseCurrency) == null) return false
+    if (currencyCode != baseCurrency) {
+        val rate = rateToBaseDecimal ?: return false
+        val date = rateDate ?: return false
+        if (baseCurrencyCode != baseCurrency || rateSource.isNullOrBlank()) return false
+        if (runCatching { validateExchangeRate(rate, date) }.isFailure) return false
+    }
+    return convertedMinor(this, baseCurrency, rateToBaseDecimal) == null
+}
 
 private sealed interface ExpenseListState {
     data object Loading : ExpenseListState
@@ -167,6 +181,12 @@ fun ExpenseListScreen(
                     val portions = remember(result.expenses, totals) {
                         expenseBreakdown(result.expenses, totals)
                     }
+                    val outsideRange = remember(result.expenses, totals) {
+                        if (totals.unconvertedByCurrency.isEmpty()) emptySet() else result.expenses.asSequence()
+                            .filter { it.currencyCode in totals.unconvertedByCurrency }
+                            .filter { it.exceedsSettlementRange(totals.baseCurrency) }
+                            .map { it.id }.toSet()
+                    }
                     val savedBudget = budget
                     val activeBudget = savedBudget?.takeIf { it.currencyCode == current.currencyCode }
                     val remaining = activeBudget?.let {
@@ -267,7 +287,8 @@ fun ExpenseListScreen(
                     }
                     if (totals.unconvertedByCurrency.isNotEmpty()) {
                         PendingConversions(
-                            totals = totals, items = result.expenses, enabled = !working, onSplit = onSplit
+                            totals = totals, items = result.expenses, enabled = !working,
+                            outsideRange = outsideRange, onSplit = onSplit, onEdit = onEdit
                         )
                     }
                     if (portions.size > 1) {
@@ -293,6 +314,7 @@ fun ExpenseListScreen(
                                             item = item,
                                             place = item.placeId?.let(placeNames::get),
                                             baseCurrency = current.currencyCode,
+                                            outsideRange = item.id in outsideRange,
                                             enabled = !working,
                                             onSplit = { onSplit(item.id) },
                                             onEdit = { onEdit(item.id) },
@@ -427,7 +449,9 @@ private fun PendingConversions(
     totals: ExpenseTotals,
     items: List<ExpenseEntity>,
     enabled: Boolean,
-    onSplit: (String) -> Unit
+    outsideRange: Set<String>,
+    onSplit: (String) -> Unit,
+    onEdit: (String) -> Unit
 ) {
     val p = TripDesign.palette
     var selected by rememberSaveable(totals.baseCurrency) { mutableStateOf<String?>(null) }
@@ -440,9 +464,15 @@ private fun PendingConversions(
             modifier = Modifier.padding(TripSpacing.md),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
-            Text("환산 필요", style = MaterialTheme.typography.titleSmall, color = p.warning)
-            Text("지출 합계와 예산에서 제외했어요. 금액을 눌러 환율을 확인해 주세요.",
-                style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+            Text(
+                if (outsideRange.isEmpty()) "환산 필요" else "금액 확인 필요",
+                style = MaterialTheme.typography.titleSmall, color = p.warning
+            )
+            Text(
+                if (outsideRange.isEmpty()) "지출 합계와 예산에서 제외했어요. 금액을 눌러 환율을 확인해 주세요."
+                else "정산 범위를 넘는 지출 ${outsideRange.size}건을 포함해 아래 금액은 합계와 예산에서 제외했어요. 통화별로 금액과 환율을 확인해 주세요.",
+                style = MaterialTheme.typography.bodyMedium, color = p.textSecondary
+            )
             totals.unconvertedByCurrency.forEach { (code, amount) ->
                 val targets = pending[code].orEmpty()
                 val expanded = selected == code
@@ -455,15 +485,17 @@ private fun PendingConversions(
                 )
                 if (expanded) {
                     targets.forEach { item ->
+                        val editAmount = item.id in outsideRange
                         TextButton(
-                            onClick = { onSplit(item.id) },
+                            onClick = { if (editAmount) onEdit(item.id) else onSplit(item.id) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = TripSizes.minimumTouchTarget),
                             enabled = enabled
                         ) {
                             Text(
                                 item.occurredAtLocal.replace("T", " ").take(16) + " · " +
                                     ExpenseCategory.valueOf(item.category).label + " · " +
-                                    displayMoney(item.amountDecimal, item.currencyCode) + " 환율 입력"
+                                    displayMoney(item.amountDecimal, item.currencyCode) +
+                                    if (editAmount) " 금액 편집" else " 환율 입력"
                             )
                         }
                     }
@@ -507,6 +539,7 @@ private fun ExpenseListRow(
     item: ExpenseEntity,
     place: String?,
     baseCurrency: String,
+    outsideRange: Boolean,
     enabled: Boolean,
     onSplit: () -> Unit,
     onEdit: () -> Unit,
@@ -532,7 +565,12 @@ private fun ExpenseListRow(
         if (item.note.isNotBlank()) {
             Text(item.note, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
         }
-        if (item.currencyCode != baseCurrency) {
+        if (outsideRange) {
+            Text(
+                "정산 범위 초과 · 지출 합계에서 제외",
+                style = MaterialTheme.typography.bodyMedium, color = p.warning
+            )
+        } else if (item.currencyCode != baseCurrency) {
             val converted = remember(item, baseCurrency) {
                 convertedMinor(item, baseCurrency, item.rateToBaseDecimal)
             }
@@ -549,7 +587,9 @@ private fun ExpenseListRow(
             horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
-            TextButton(onClick = onSplit, enabled = enabled, modifier = touch) { Text("환율·분담") }
+            if (!outsideRange || item.currencyCode != baseCurrency) {
+                TextButton(onClick = onSplit, enabled = enabled, modifier = touch) { Text("환율·분담") }
+            }
             TextButton(onClick = onEdit, enabled = enabled, modifier = touch) { Text("편집", color = p.textPrimary) }
             TextButton(onClick = onDelete, enabled = enabled, modifier = touch) { Text("삭제", color = p.error) }
         }

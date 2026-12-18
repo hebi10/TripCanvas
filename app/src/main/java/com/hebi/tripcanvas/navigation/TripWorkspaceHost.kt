@@ -59,6 +59,8 @@ internal fun TripWorkspaceHost(
     TripTabShell(tripId, initial) { page, open ->
         LaunchedEffect(openTimeline, savedDate) {
             if (openTimeline) {
+                // Let the timeline resolve today in the trip time zone, even after viewing another day.
+                day = ""
                 open(TripPage.Day)
                 consumeTimeline()
             } else if (savedDate != null && page != TripPage.Day) {
@@ -100,7 +102,7 @@ internal fun TripWorkspaceHost(
             )
             TripPage.Map -> TripMapScreen(
                 tripId = tripId, trips = trips, places = places, itinerary = itinerary,
-                initialDate = mapDate, initialPlaceId = focusedPlace, onFocusChanged = { focusedPlace = it },
+                initialDate = savedDate ?: mapDate, initialPlaceId = focusedPlace, onFocusChanged = { focusedPlace = it },
                 onBack = summary, onSearch = search, onManagePlaces = managePlaces,
                 onPlace = { id -> visit(TripDestinations.placeDetail(tripId, id)) },
                 onSchedule = editSchedule, onTimeline = { open(TripPage.Day) },

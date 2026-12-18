@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,7 +90,8 @@ fun TripMemoriesScreen(
     var relinkMomentId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var relinkError by remember(tripId) { mutableStateOf<Pair<String, String>?>(null) }
     var largePhotoSelected by rememberSaveable(tripId) { mutableStateOf(false) }
-    var largePhotoRecord by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
+    // The picker has counted the actual bytes, even if the provider omits size metadata.
+    val oversizedByUri = remember(tripId) { mutableStateMapOf<String, Boolean>() }
     val sizeWarning = "이 사진은 10MiB를 초과해 첨부 포함 백업을 할 수 없습니다. ZIP으로 따로 보관하거나 더 작은 사진을 선택하세요."
     var photoRefresh by remember(tripId) { mutableStateOf(0) }
     val exportPicker = rememberLauncherForActivityResult(
@@ -138,7 +141,7 @@ fun TripMemoriesScreen(
                         largePhotoSelected = exceedsBackupLimit
                     } else {
                         check(journal.replaceMomentPhoto(tripId, momentId, uri.toString()))
-                        largePhotoRecord = momentId.takeIf { exceedsBackupLimit }
+                        oversizedByUri[uri.toString()] = exceedsBackupLimit
                         photoRefresh++
                         exportStatus = null
                         exportError = null
@@ -273,6 +276,7 @@ fun TripMemoriesScreen(
                                 scope.launch {
                                     try {
                                         journal.addMoment(tripId, visitId, photo, note)
+                                        if (photo != null) oversizedByUri[photo] = largePhotoSelected
                                         caption = ""
                                         photoUri = null
                                         largePhotoSelected = false
@@ -311,7 +315,7 @@ fun TripMemoriesScreen(
                             color = palette.textSecondary)
                         if (moment.photoUri != null) {
                             TravelPhotoThumbnail(listOf(moment.photoUri), photoRefresh)
-                            if (moment.id == largePhotoRecord) {
+                            if (oversizedByUri[moment.photoUri] ?: photoExceedsBackupLimit(moment.photoUri)) {
                                 Text(sizeWarning, color = palette.warning, style = MaterialTheme.typography.bodyMedium)
                             }
                             TripSecondaryButton(label = "사진 열기", onClick = {
@@ -381,6 +385,31 @@ fun TripMemoriesScreen(
             }
         }
     }
+}
+
+// Recheck existing records on entry without decoding or reading the whole photo again.
+@Composable
+private fun photoExceedsBackupLimit(source: String): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    val oversized by key(source) {
+        produceState(initialValue = false, key1 = resolver) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    resolver.query(Uri.parse(source), arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        column >= 0 && cursor.moveToFirst() && !cursor.isNull(column) &&
+                            cursor.getLong(column) > PortableMediaArchive.MAX_FILE_BYTES
+                    } == true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The thumbnail already provides recovery for an unavailable original.
+                    false
+                }
+            }
+        }
+    }
+    return oversized
 }
 
 internal fun formatMomentTime(timestamp: Long, zone: ZoneId): String =

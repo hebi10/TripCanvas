@@ -35,6 +35,7 @@ import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.ExpenseCategory
+import com.hebi.tripcanvas.domain.SettlementSummary
 import com.hebi.tripcanvas.domain.calculateSettlement
 import com.hebi.tripcanvas.domain.convertedMinor
 import com.hebi.tripcanvas.domain.displayMinor
@@ -71,13 +72,17 @@ fun TripSettlementScreen(
     val entries = expensesState.orEmpty()
     val people = participants.orEmpty()
     val baseCurrency = trip?.currencyCode
-    val summary = remember(baseCurrency, participants, expensesState, shares) {
+    val calculation: Result<SettlementSummary>? = remember(baseCurrency, participants, expensesState, shares) {
         if (baseCurrency == null || participants == null || expensesState == null || shares == null) {
             null
-        } else {
-            calculateSettlement(baseCurrency, people, entries, shares.orEmpty())
+        } else try {
+            Result.success(calculateSettlement(baseCurrency, people, entries, shares.orEmpty()))
+        } catch (overflow: ArithmeticException) {
+            // Separate allocations may fit while the sum for a single participant does not.
+            Result.failure(overflow)
         }
     }
+    val summary = calculation?.getOrNull()
     var showReview by rememberSaveable(tripId) { mutableStateOf(false) }
     var selectedPerson by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     val confirmed = summary != null && confirmation?.fingerprint == summary.fingerprint
@@ -126,11 +131,23 @@ fun TripSettlementScreen(
         }
     ) {
         val current = trip
-        if (current == null || summary == null) {
+        if (calculation?.isFailure == true) {
+            TripErrorState(
+                title = "정산 합계가 계산 범위를 넘습니다",
+                description = "동행자별로 합산할 수 있는 금액을 넘었습니다. 지출 내역에서 금액과 환율을 확인해 주세요.",
+                actionLabel = if (onExpenses == null) "이전 화면으로" else "지출 내역 확인",
+                onRetry = onExpenses ?: onBack
+            )
+        } else if (current == null || summary == null) {
             TripLoadingState("여행과 경비 정보를 불러오는 중")
         } else {
             val report = summary
             val pending = report.unconverted + report.unallocated
+            val outsideRange = remember(entries, report.unconverted, report.baseCurrencyCode) {
+                if (report.unconverted == 0) emptySet() else entries.asSequence()
+                    .filter { it.exceedsSettlementRange(report.baseCurrencyCode) }
+                    .map { it.id }.toSet()
+            }
             val balancesById = remember(report) { report.balances.associateBy { it.participantId } }
             val sharesByExpense = remember(shares) { shares.orEmpty().groupBy { it.expenseId } }
             TripSectionHeading(
@@ -147,16 +164,29 @@ fun TripSettlementScreen(
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                     ) {
                         TripStatusTag("정산 보류", TripStatusTone.Warning)
+                        val needRate = report.unconverted - outsideRange.size
                         Text(
-                            "환산 필요 ${report.unconverted}건 · 결제자·분담 미완료 ${report.unallocated}건",
+                            buildList {
+                                if (outsideRange.isNotEmpty()) add("정산 범위 초과 ${outsideRange.size}건")
+                                if (needRate > 0 || outsideRange.isEmpty()) add("환산 필요 ${needRate}건")
+                                if (report.unallocated > 0 || outsideRange.isEmpty()) add("결제자·분담 미완료 ${report.unallocated}건")
+                            }.joinToString(" · "),
                             style = MaterialTheme.typography.titleSmall,
                             color = palette.textPrimary
                         )
                         Text(
-                            "미완료 지출은 정산에서 제외했어요. 환율과 분담을 입력한 후 정산을 확인해 주세요.",
+                            if (outsideRange.isEmpty()) "미완료 지출은 정산에서 제외했어요. 환율과 분담을 입력한 후 정산을 확인해 주세요."
+                            else "위 지출은 정산에서 제외했어요. 금액과 환율을 확인해 주세요.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary
                         )
+                        if (outsideRange.isNotEmpty() && onExpenses != null) {
+                            TripSecondaryButton(
+                                label = "지출 내역에서 금액 확인",
+                                onClick = onExpenses,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         TripSecondaryButton(
                             label = if (showReview) "검토 목록 접기" else "지출별 환율·분담 검토",
                             onClick = { showReview = !showReview },
@@ -164,6 +194,14 @@ fun TripSettlementScreen(
                         )
                         if (showReview) {
                             entries.forEach { entry ->
+                                if (entry.id in outsideRange) {
+                                    Text(
+                                        entry.occurredAtLocal.substringBefore("T") + " · " +
+                                            entry.amountDecimal + " " + entry.currencyCode + " · 정산 범위 초과",
+                                        color = palette.warning
+                                    )
+                                    return@forEach
+                                }
                                 val reason = when {
                                     convertedMinor(entry, report.baseCurrencyCode, entry.rateToBaseDecimal) == null ->
                                         "환산 필요"
@@ -272,8 +310,9 @@ fun TripSettlementScreen(
                 },
                 supportingText = if (confirmed) {
                     val date = confirmation!!.confirmedAtMillis
+                    val zone = ZoneId.of(current.timeZoneId)
                     "확인 시각 " + DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-                        .withZone(ZoneId.of("Asia/Seoul")).format(Instant.ofEpochMilli(date))
+                        .withZone(zone).format(Instant.ofEpochMilli(date)) + " · " + zone.id
                 } else if (entries.isEmpty()) "정산할 지출이 없습니다."
                 else "현재 지출 내역을 기준으로 다시 계산했습니다."
             )

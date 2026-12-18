@@ -50,6 +50,9 @@ import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+internal fun canSaveRateOnly(draftRate: String?, estimate: Long?): Boolean =
+    !draftRate.isNullOrBlank() && estimate != null && estimate > 0L
+
 @Composable
 fun ExpenseSplitScreen(
     tripId: String,
@@ -138,6 +141,7 @@ fun ExpenseSplitScreen(
             draftRate
         )
     } else null
+    val rateOnlyReady = ready && foreign && canSaveRateOnly(draftRate, estimate)
     val previousBase = current?.baseCurrencyCode
     val previousShares = shares.orEmpty().takeIf {
         current != null && previousBase == baseCurrency && current.rateToBaseDecimal == draftRate &&
@@ -245,17 +249,23 @@ fun ExpenseSplitScreen(
                     onDateSelected = { rateDate = it; error = null }
                 )
                 Text(
-                    estimate?.let { "환산 예정 " + displayMinor(it, tripInfo.currencyCode) }
-                        ?: "환산 필요 · 환율과 기준일을 확인해 주세요.",
+                    when {
+                        draftRate == null -> "환산 필요 · 환율과 기준일을 확인해 주세요."
+                        estimate == null -> "환산 금액이 정산 범위를 넘습니다. 지출 금액과 환율을 확인해 주세요."
+                        estimate <= 0 -> "환산한 금액이 0입니다. 지출 금액과 환율을 확인해 주세요."
+                        else -> "환산 예정 " + displayMinor(estimate, tripInfo.currencyCode)
+                    },
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (estimate == null) palette.warning else palette.textPrimary
+                    color = if (rateOnlyReady) palette.textPrimary else palette.warning
                 )
                 TripSecondaryButton(
                     label = "환율만 저장 (기존 분담 초기화)",
-                    enabled = !saving && draftRate != null && estimate != null,
+                    enabled = !saving && rateOnlyReady,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { showRateOnlyConfirm = true }
                 )
+            } else if (estimate == null) {
+                Text("정산 범위를 넘는 금액입니다. 지출 내역에서 금액을 수정해 주세요.", color = palette.warning)
             } else {
                 Text(
                     "기본 통화 지출로 별도 환율이 필요하지 않습니다.",
@@ -351,13 +361,15 @@ fun ExpenseSplitScreen(
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
                     when {
-                        estimate == null -> Text("환산 금액을 먼저 확인해 주세요.", color = palette.textSecondary)
+                        estimate == null || estimate <= 0 -> Text(
+                            if (foreign) "환산 금액을 먼저 확인해 주세요." else "지출 금액을 먼저 확인해 주세요.",
+                            color = palette.textSecondary
+                        )
                         chosen.isEmpty() -> Text("부담 참가자를 선택해 주세요.", color = palette.textSecondary)
                         preview == null -> Text(
                             when {
                                 chosen.any { it !in labels } -> "삭제된 동행자가 있어요. 설정을 다시 열어 주세요."
                                 chosen.size > 100 -> "분담 대상은 최대 100명까지 선택할 수 있어요."
-                                estimate <= 0 -> "환산한 금액이 0입니다. 지출 금액과 환율을 확인해 주세요."
                                 mode == SplitMode.PERCENT -> "각 비율을 입력하고 합계를 100%로 맞춰 주세요."
                                 else -> "부담액 합계를 " + displayMinor(estimate, tripInfo.currencyCode) + "에 맞춰 주세요."
                             },
@@ -423,9 +435,10 @@ fun ExpenseSplitScreen(
             message = "환율만 저장하면 기존 결제자와 분담 내역이 초기화됩니다. 원래 지출 금액과 통화는 유지됩니다.",
             confirmLabel = "환율만 저장",
             destructive = true,
+            enabled = !saving && rateOnlyReady,
             onConfirm = {
                 showRateOnlyConfirm = false
-                if (!saving) {
+                if (!saving && rateOnlyReady) {
                     saving = true
                     error = null
                     scope.launch {

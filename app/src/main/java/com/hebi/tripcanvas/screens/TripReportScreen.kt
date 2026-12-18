@@ -45,7 +45,7 @@ private data class TripReportSummary(
     val destination: String,
     val start: LocalDate,
     val end: LocalDate,
-    val today: LocalDate,
+    val zone: ZoneId,
     val schedules: Int,
     val visits: Int,
     val moments: Int,
@@ -76,7 +76,7 @@ fun TripReportScreen(
                     destination = listOf(it.country, it.city).filter(String::isNotBlank).distinct().joinToString(" · "),
                     start = LocalDate.parse(it.startDate),
                     end = LocalDate.parse(it.endDate),
-                    today = LocalDate.now(ZoneId.of(it.timeZoneId)),
+                    zone = ZoneId.of(it.timeZoneId),
                     schedules = schedules.size,
                     visits = visits.size,
                     moments = moments.size,
@@ -94,9 +94,10 @@ fun TripReportScreen(
                 return@ArchiveContent
             }
             val days = ChronoUnit.DAYS.between(data.start, data.end) + 1
+            val today = tripClock(data.zone)?.toLocalDate() ?: LocalDate.now(data.zone)
             val status = when {
-                data.today.isBefore(data.start) -> "여행 전 계획 및 현재 기록"
-                data.today.isAfter(data.end) -> "여행 결과 요약"
+                today.isBefore(data.start) -> "여행 전 계획 및 현재 기록"
+                today.isAfter(data.end) -> "여행 결과 요약"
                 else -> "현재까지의 여행 기록"
             }
             TripStatusTag(status, TripStatusTone.Accent)
