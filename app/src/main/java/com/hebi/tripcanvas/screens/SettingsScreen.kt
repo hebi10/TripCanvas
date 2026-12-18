@@ -183,7 +183,7 @@ fun SettingsScreen(
             TripSecondaryButton(
                 label = "구매 내역 복원·확인",
                 onClick = onRestorePurchases,
-                enabled = billingState.purchaseStatus != PurchaseStatus.Opening,
+                enabled = billingState.canRestorePurchases,
                 modifier = Modifier.fillMaxWidth()
             )
             if (privacyOptionsAvailable) {

@@ -35,6 +35,13 @@ data class AdFreeBillingState(
 ) {
     val canPurchase: Boolean get() = connected && resolved && !adFree && !plansLoading &&
         (purchaseStatus == PurchaseStatus.Idle || purchaseStatus == PurchaseStatus.Cancelled)
+    val canRestorePurchases: Boolean get() = purchaseStatus != PurchaseStatus.Opening
+
+    internal fun purchaseQueryFailed(): AdFreeBillingState = copy(
+        resolved = false,
+        purchaseStatus = if (purchaseStatus == PurchaseStatus.Opening) PurchaseStatus.Idle else purchaseStatus,
+        message = "구독 상태를 확인할 수 없습니다. 구매 내역을 다시 확인해 주세요."
+    )
 }
 
 class TripBillingManager(context: Context) : PurchasesUpdatedListener {
@@ -92,9 +99,7 @@ class TripBillingManager(context: Context) : PurchasesUpdatedListener {
                 .build()
         ) { result, purchases ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                mutableState.value = mutableState.value.copy(
-                    resolved = false, message = "구독 상태를 확인할 수 없습니다."
-                )
+                mutableState.value = mutableState.value.purchaseQueryFailed()
             } else {
                 processPurchases(purchases)
             }
