@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -35,7 +36,18 @@ internal class JejuJourneyCapture(
     private fun local(value: String) = LocalDateTime.parse("2027-05-$value").atZone(zone).toInstant()
 
     private fun visible(text: String) {
-        assertTrue("Missing $text", device.wait(Until.hasObject(By.text(text)), 12000))
+        // A freshly booted Pixel image can still show the launcher's system dialog.
+        // Never dismiss an error belonging to TripCanvas or any other process.
+        val launcher = By.res("android", "alertTitle").textContains("Pixel Launcher")
+        if (device.hasObject(launcher)) {
+            device.findObject(By.res("android", "aerr_wait"))?.click()
+            device.wait(Until.gone(launcher), 3000)
+        }
+        if (!device.wait(Until.hasObject(By.text(text)), 12000)) {
+            save("jeju-failure")
+            device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
+            throw AssertionError("Missing $text")
+        }
     }
 
     private fun open(label: String, marker: String, description: Boolean = false) {
@@ -66,6 +78,21 @@ internal class JejuJourneyCapture(
         }
     }
 
+    // Reuse the real route and map just captured as local travel documents.
+    private fun attachCapture(name: String, title: String) {
+        val root = File(context.filesDir, "restored_media").apply { mkdirs() }
+        val copy = File.createTempFile("jeju-", ".png", root)
+        File(folder, "$name.png").inputStream().use { source ->
+            copy.outputStream().use { sink -> source.copyTo(sink) }
+        }
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".restoredmedia", copy)
+        runBlocking {
+            database.bookingDao().addAttachment(
+                BookingAttachmentEntity(name, "lodge", uri.toString(), title, "image/png", 1L)
+            )
+        }
+    }
+
     fun capture() {
         val data = journey()
         stage("07T10:00", data.copy(expenses = data.expenses.take(1), shares = data.shares.take(2))) {
@@ -86,14 +113,23 @@ internal class JejuJourneyCapture(
             open("지도 보기", "여행 지도", true)
             open("전체", "장소 4 · 지도 핀 4")
             // MapLibre finishes tile rendering outside the Compose idle loop.
-            SystemClock.sleep(4500)
+            assertTrue(device.wait(Until.gone(By.text("지도를 불러오는 중입니다.")), 15000))
+            SystemClock.sleep(1200)
+            assertFalse(device.hasObject(By.textStartsWith("지도를 불러오지 못했습니다")))
+            assertFalse(device.hasObject(By.textStartsWith("지도 로딩이 지연되고 있습니다")))
             save("jeju-03-map")
+            attachCapture("jeju-03-map", "제주 여행 지도.png")
             open("보관함 열기", "여행 준비", true)
             open("예약 열기", "함덕 바다 숙소", true)
             visible("예약 2건")
+            visible("첨부 열기")
             assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")) ||
                 device.hasObject(By.descContains("PRIVATE-JEJU")))
             save("jeju-04-bookings")
+            attachCapture("jeju-02-schedule", "둘째 날 일정.png")
+            visible("첨부 선택")
+            open("첨부 선택", "첨부파일 선택")
+            open("취소", "첨부 2개")
         }
         val visits = data.itineraries.mapIndexed { i, row ->
             val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
