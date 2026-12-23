@@ -30,6 +30,22 @@ class ExpenseRevisionTest {
         "Asia/Seoul", "KRW", "", "secret", 1, 1
     )
 
+    @Test fun pendingExpenseAffectsTheRemainingBudgetOnlyAfterApplyingItsRate() {
+        val pending = original.copy(payerParticipantId = null, baseCurrencyCode = null,
+            rateToBaseDecimal = null, rateDate = null, rateSource = null)
+        val domestic = pending.copy(id = "domestic", currencyCode = "KRW", amountDecimal = "190000")
+        val before = calculateExpenseTotals(listOf(domestic, pending), "KRW")
+        assertEquals(110000L, 300000L - before.baseSpent.longValueExact())
+        assertEquals("12.50", before.unconvertedByCurrency.getValue("USD").toPlainString())
+        val revised = ExpenseReview(pending, "KRW", emptyList(), people)
+            .withRate(pending, "1400", "2027-05-15")
+        val after = calculateExpenseTotals(listOf(domestic, revised), "KRW")
+        assertEquals(92500L, 300000L - after.baseSpent.longValueExact())
+        assertTrue(after.unconvertedByCurrency.isEmpty())
+        assertNull(revised.payerParticipantId)
+        assertNull(pending.rateToBaseDecimal)
+    }
+
     @Test fun reviewRecalculatesWithoutChangingPayerOrRatio() {
         val repriced = review.withRate(original, "1400", "2027-05-15")
         assertEquals("a", repriced.payerParticipantId)
