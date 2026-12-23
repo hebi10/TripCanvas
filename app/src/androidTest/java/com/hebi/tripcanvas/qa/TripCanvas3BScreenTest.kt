@@ -1,6 +1,7 @@
 package com.hebi.tripcanvas.qa
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -118,9 +119,12 @@ class TripCanvas3BScreenTest {
                 capture("05-settlement-light")
                 awaitText("참가자별 지불·부담")
                 capture("05a-settlement-member-detail")
-                click("현재 정산 내역 확인", expectedAfter = "확인 완료")
-                awaitText("정산 완료 확인")
+                setReview(db, completed = true)
                 capture("06-settlement-confirmed")
+                setReview(db, completed = false)
+                awaitText("현지 → 민재")
+                assertFalse(device.hasObject(By.textStartsWith("검토 완료 시각 ")))
+                setReview(db, completed = true)
                 click("10.00 USD · 환율·분담 설정", expectedAfter = "환율 스냅샷")
                 awaitText("환율 스냅샷")
                 capture("07-expense-split")
@@ -148,13 +152,13 @@ class TripCanvas3BScreenTest {
                 awaitText("경비·정산 열기")
                 navigator.clickVisible(By.desc("경비·정산 열기"), "경비·정산 열기", "동행자 관리")
                 awaitText("정산 제안 1건")
-                navigator.clickVisible(By.desc("지출 내역 보기"), "지출 내역 보기", "지출 추가")
-                click("지출 추가", expectedAfter = "지출 정보")
+                navigator.clickVisible(By.desc("지출 내역 보기"), "지출 내역 보기", "+ 지출 추가")
+                click("+ 지출 추가", expectedAfter = "지출 정보")
                 awaitText("금액 *")
                 awaitText("통화 *")
                 capture("f04-expense-form-light")
                 device.pressBack()
-                awaitText("지출 추가")
+                awaitText("+ 지출 추가")
                 device.pressBack()
                 click("보관함 열기", expectedAfter = "여행 준비")
                 awaitText("예약 열기")
@@ -165,6 +169,13 @@ class TripCanvas3BScreenTest {
                 assertFalse("예약 확인번호가 목록에 노출되면 안 됩니다.", device.hasObject(By.textContains("QA-PRIVATE-REF")) ||
                     device.hasObject(By.descContains("QA-PRIVATE-REF")))
                 capture("08-bookings-light")
+                click("첨부 열기", expectedAfter = "첨부파일을 열 수 없습니다")
+                click("취소")
+                awaitText("숙소 예약")
+                awaitText("첨부 1개")
+                assertEquals("qa3b-attachment", runBlocking {
+                    db.bookingDao().observeAttachments("qa3b-book").first().single().id
+                })
                 click("항공")
                 awaitText("선택한 유형의 예약이 없습니다")
                 capture("08c-bookings-type-filter")
@@ -182,8 +193,8 @@ class TripCanvas3BScreenTest {
                 capture("08b-booking-delete-confirm")
                 click("취소")
                 awaitText("숙소 예약")
-                awaitText("예약 상세·편집")
-                click("예약 상세·편집", expectedAfter = "예약 확인번호")
+                awaitText("첨부 열기")
+                click("숙소 예약", expectedAfter = "예약 확인번호")
                 awaitText("현지 시각  14:00")
                 click("현지 시각  14:00", expectedAfter = "2026-11-11 현지 시각")
                 click("취소")
@@ -228,7 +239,7 @@ class TripCanvas3BScreenTest {
                 capture("11a-bookings-dark")
                 device.pressBack()
                 awaitText("예약 열기")
-                click("경비·정산 열기", expectedAfter = "지출 추가")
+                click("경비·정산 열기", expectedAfter = "+ 지출 추가")
                 navigator.clickVisible(By.desc("동행자 정산 보기"), "동행자 정산 보기")
                 awaitText("정산 제안 1건")
                 awaitText("현지 → 민재")
@@ -256,7 +267,7 @@ class TripCanvas3BScreenTest {
                 capture("14a-bookings-last-filter-font160")
                 navigator.clickVisible(bookingFilter("전체"), "전체 예약 유형", "숙소 예약")
                 awaitText("첨부 1개")
-                click("예약 상세·편집", expectedAfter = "예약명 *")
+                click("숙소 예약", expectedAfter = "예약명 *")
                 awaitText("예약명 *")
                 awaitText("예약 유형")
                 capture("b04-booking-form-font160")
@@ -289,13 +300,13 @@ class TripCanvas3BScreenTest {
                 click("취소")
                 device.pressBack()
                 awaitText("정산 제안 1건")
-                navigator.clickVisible(By.desc("지출 내역 보기"), "지출 내역 보기", "지출 추가")
-                click("지출 추가", expectedAfter = "지출 정보")
+                navigator.clickVisible(By.desc("지출 내역 보기"), "지출 내역 보기", "+ 지출 추가")
+                click("+ 지출 추가", expectedAfter = "지출 정보")
                 awaitText("금액 *")
                 awaitText("통화 *")
                 capture("f05-expense-form-dark-font160")
                 device.pressBack()
-                awaitText("지출 추가")
+                awaitText("+ 지출 추가")
             }
         } finally {
             device.executeShellCommand("settings put system font_scale 1.0")
@@ -319,8 +330,10 @@ class TripCanvas3BScreenTest {
         }
     }
 
-    private fun uiSelector(text: String) =
-        if (text.endsWith(" 열기") || text == "저장 장소 관리") By.desc(text) else By.text(text)
+    private fun uiSelector(text: String) = when (text) {
+        "경비·정산 열기", "보관함 열기", "예약 열기", "저장 장소 관리" -> By.desc(text)
+        else -> By.text(text)
+    }
 
     private fun clickWorkspaceCard(label: String, expectedScreenTitle: String? = null) {
         val isBooking = label == "예약 열기"
@@ -331,6 +344,28 @@ class TripCanvas3BScreenTest {
         }
         click(label, expectedAfter = destination)
         if (isBooking) capture("07b-bookings-card-after-click")
+    }
+
+    private fun setReview(db: TripDatabase, completed: Boolean) {
+        val expected = if (completed) "검토 완료" else "검토 완료로 표시"
+        click(if (completed) "검토 완료로 표시" else "검토 완료 취소")
+        // During a Room write the same Compose node briefly says "처리 중".
+        // Refresh observations, never repeat a user action to force a transition.
+        val deadline = SystemClock.uptimeMillis() + 8_000
+        do {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                instrumentation.uiAutomation.clearCache()
+            }
+            if (device.wait(Until.hasObject(By.text(expected)), 500)) {
+                val saved = runBlocking { db.backupDao().snapshot().settlements }
+                assertEquals(if (completed) listOf("qa3b") else emptyList<String>(), saved.map { it.tripId })
+                if (completed) awaitText("검토 완료 취소")
+                return
+            }
+        } while (SystemClock.uptimeMillis() < deadline)
+        capture("99-review-failure")
+        device.dumpWindowHierarchy(File(output(), "99-review-hierarchy.xml"))
+        throw AssertionError("정산 검토 후 표시를 확인할 수 없습니다: $expected")
     }
 
     private fun click(text: String, expectedAfter: String? = null) {

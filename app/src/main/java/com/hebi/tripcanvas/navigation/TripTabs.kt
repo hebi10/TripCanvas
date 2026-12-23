@@ -10,11 +10,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.List
-import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.designsystem.components.TripDivider
+import com.hebi.tripcanvas.designsystem.icons.WalletIcon
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
@@ -100,7 +99,7 @@ private fun TripTabBar(active: TripTab, select: (TripTab) -> Unit) {
                 val icon = when (tab) {
                     TripTab.Summary -> if (current) Icons.Filled.Home else Icons.Outlined.Home
                     TripTab.Schedule -> if (current) Icons.Filled.DateRange else Icons.Outlined.DateRange
-                    TripTab.Finance -> if (current) Icons.Filled.ShoppingCart else Icons.Outlined.ShoppingCart
+                    TripTab.Finance -> null
                     TripTab.Archive -> if (current) Icons.Filled.List else Icons.Outlined.List
                 }
                 Column(
@@ -115,7 +114,8 @@ private fun TripTabBar(active: TripTab, select: (TripTab) -> Unit) {
                         modifier = Modifier.background(if (current) palette.primaryTint else Color.Transparent, CircleShape)
                             .padding(horizontal = TripSpacing.md, vertical = TripSpacing.xxs)
                     ) {
-                        Icon(icon, contentDescription = null, tint = tint)
+                        if (icon == null) WalletIcon(current, tint, if (current) palette.primaryTint else palette.surface)
+                        else Icon(icon, contentDescription = null, tint = tint)
                     }
                     Text(if (short) tab.shortLabel else tab.label, color = tint, style = MaterialTheme.typography.labelMedium)
                 }

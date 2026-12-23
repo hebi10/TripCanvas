@@ -128,8 +128,8 @@ class TripCanvas3AMapTest {
                     }
                     capture("03a-tablet-two-pane-map-and-list")
                 }
-                click("2026-11-11")
-                awaitText("선택 날짜 2026-11-11 · 장소 1개 · 지도 핀 1개")
+                click("11/11 수")
+                awaitText("장소 1 · 지도 핀 1")
                 SystemClock.sleep(1000)
                 val pinTap = AtomicReference<Pair<Int, Int>?>(null)
                 val pinBounds = Rect()
@@ -184,9 +184,11 @@ class TripCanvas3AMapTest {
                 device.pressBack()
                 awaitText("여행 지도")
                 click("전체")
-                awaitText("선택 날짜 전체 · 장소 3개 · 지도 핀 2개")
+                awaitText("장소 3 · 지도 핀 2")
+                awaitText("위치 미지정 1곳")
+                click("위치 미지정 1곳")
+                assertTrue(device.wait(Until.hasObject(By.text("좌표 없는 장소")), 5000))
                 awaitText("장소 3개")
-                awaitText("좌표 없는 장소")
                 awaitText("좌표 없음 · 지도 핀 제외")
                 capture("06a-map-places-without-coordinates")
                 selectMapPlaceFromList("제주도청")
@@ -235,7 +237,7 @@ class TripCanvas3AMapTest {
                 // Text discovery can scroll through the interactive map and pan the camera.
                 assertMapCentered(scenario, 33.4888, 126.4975)
                 capture("06c-map-reload-keeps-selected-place")
-                awaitText("선택 날짜 전체 · 장소 3개 · 지도 핀 2개")
+                awaitText("장소 3 · 지도 핀 2")
                 awaitText("지도 선택 · 제주도청")
                 click("외부 장소 검색")
                 awaitText("검색어")
@@ -243,7 +245,7 @@ class TripCanvas3AMapTest {
                 device.pressBack()
                 awaitText("여행 지도")
                 device.pressBack()
-                awaitText("여행 한눈에")
+                awaitText("여행 요약")
 
                 runBlocking {
                     tripPreferencesRepository(context).saveThemeMode(TripThemeMode.Dark)

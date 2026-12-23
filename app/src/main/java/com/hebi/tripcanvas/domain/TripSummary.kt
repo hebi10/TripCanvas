@@ -15,6 +15,12 @@ internal data class HomeTrip(
     val featured: Boolean
 )
 
+internal fun featuredTripLine(schedules: Int, checked: Int, total: Int, totals: ExpenseTotals): String {
+    val packing = if (total == 0) "없음" else "$checked/$total"
+    val spent = displayMoney(totals.baseSpent.toPlainString(), totals.baseCurrency)
+    return "일정 $schedules · 준비물 $packing · 지출 $spent"
+}
+
 // Only promote trips inside the current search and phase filter.
 internal fun prioritizeTrips(trips: List<TripEntity>, now: Instant): List<HomeTrip> {
     val groups = trips.groupBy { it.phase(now) }
@@ -52,11 +58,14 @@ internal enum class TripSummaryAction(val label: String) {
     CheckPacking("준비물 확인"),
     CheckSchedule("일정 확인"),
     AddToday("오늘 일정 추가"),
-    Visit("방문 기록하기"),
-    Today("오늘 일정 보기"),
+    Visit("오늘의 여행"),
+    Today("오늘의 여행"),
     Memories("기록 보기"),
-    Settlement("정산 확인"),
-    Report("여행 리포트 보기")
+    Settlement("정산 내역 검토"),
+    Report("여행 리포트 보기");
+
+    val opensLive: Boolean get() = this == Visit || this == Today
+    val opensPacking: Boolean get() = this == AddPacking || this == CheckPacking
 }
 
 internal data class TripSummaryFocus(
@@ -108,17 +117,17 @@ internal fun completedFocus(
     return when {
         settlement.unconverted > 0 || settlement.unallocated > 0 -> TripSummaryFocus(
             TripSummaryAction.Settlement,
-            "정산 확인 필요",
+            "정산 검토 필요",
             listOfNotNull(
                 "환산 필요 ${settlement.unconverted}건".takeIf { settlement.unconverted > 0 },
                 "결제자·분담 미완료 ${settlement.unallocated}건".takeIf { settlement.unallocated > 0 }
             ).joinToString(" · ")
         )
         settlement.readyToConfirm && settlement.fingerprint == confirmationFingerprint ->
-            report.copy(detail = "정산 확인 완료")
+            report.copy(detail = "검토 완료")
         settlement.transfers.isNotEmpty() -> TripSummaryFocus(
             TripSummaryAction.Settlement,
-            "정산 확인 필요",
+            "정산 검토 필요",
             "정산 제안 ${settlement.transfers.size}건"
         )
         else -> report

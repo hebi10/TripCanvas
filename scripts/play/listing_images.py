@@ -6,17 +6,20 @@ Never uploads an Android bundle, modifies release tracks or edits other locales.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import struct
 import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+if __package__:
+    from . import verify_listing_assets as checks
+else:
+    import verify_listing_assets as checks
 
 PACKAGE = 'com.hebi.tripcanvas'
 LOCALE = 'ko-KR'
@@ -27,16 +30,9 @@ UPLOAD = f'https://androidpublisher.googleapis.com/upload/androidpublisher/v3/ap
 ASSET_TYPES = (
     ('icon', ('store-icon-512.png',)),
     ('featureGraphic', ('feature-graphic-1024x500.png',)),
-    ('phoneScreenshots', (
-        '01-home.png', '02-workspace.png', '03-schedule.png', '04-map.png',
-        '05-checklist.png', '06-expenses.png', '07-settlement.png', '08-bookings.png',
-    )),
+    ('phoneScreenshots', tuple(row[0] for row in checks.LEGACY_SCREENS)),
 )
-SPECS = {
-    'store-icon-512.png': (512, 512, 6),
-    'feature-graphic-1024x500.png': (1024, 500, 2),
-    **{name: (1350, 2400, 2) for name in ASSET_TYPES[2][1]},
-}
+SPECS = {name: (*size, color) for name, (size, color) in checks.specs(checks.LEGACY_SCREENS).items()}
 
 
 class ListingError(RuntimeError):
@@ -60,32 +56,18 @@ class PlayApiError(ListingError):
 
 
 def validate_assets(directory: Path = ASSETS) -> dict[str, dict]:
-    manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
-    if manifest.get('package') != PACKAGE or manifest.get('store_locale') != LOCALE:
-        raise ListingError('Incorrect app package or locale in asset manifest')
-    entries = manifest.get('files', [])
-    expected = [name for _, group in ASSET_TYPES for name in group]
-    if [entry.get('name') for entry in entries] != expected or len(entries) != 10:
-        raise ListingError('Unexpected listing image names or order')
-    extra = set(p.name for p in directory.glob('[0-9][0-9]-*.png')) - set(expected)
-    if extra:
-        raise ListingError('Unexpected additional screenshot files')
-    result = {}
-    for entry in entries:
-        name = entry['name']
-        data = (directory / name).read_bytes()
-        if len(data) < 64 or len(data) > (1024 * 1024 if name == 'store-icon-512.png' else 15 * 1024 * 1024):
-            raise ListingError(f'Image file size invalid: {name}')
-        if data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
-            raise ListingError(f'Not a valid PNG signature: {name}')
-        width, height, bits, color = struct.unpack('>IIBB', data[16:26])
-        if (width, height, bits, color) != (*SPECS[name][:2], 8, SPECS[name][2]):
-            raise ListingError(f'Unexpected dimensions, bit depth or channel format: {name}')
-        digest = hashlib.sha256(data).hexdigest()
-        if (entry.get('sha256') != digest or entry.get('size_bytes') != len(data)):
-            raise ListingError(f'Asset manifest hash/size mismatch: {name}')
-        result[name] = {'sha256': digest, 'data': data}
-    return result
+    try:
+        return checks.validate_assets(directory)
+    except ValueError as error:
+        raise ListingError(str(error)) from error
+
+
+def asset_types(assets: dict):
+    try:
+        screens = checks.screen_set(tuple(assets))
+    except ValueError as error:
+        raise ListingError(str(error)) from error
+    return (*ASSET_TYPES[:2], ('phoneScreenshots', tuple(row[0] for row in screens)))
 
 
 class PlayClient:
@@ -159,7 +141,7 @@ def current_digests(client: PlayClient, edit_id: str, image_type: str) -> list[s
 
 
 def require_snapshot(client: PlayClient, edit_id: str, assets: dict, stage: str) -> None:
-    for image_type, names in ASSET_TYPES:
+    for image_type, names in asset_types(assets):
         actual = current_digests(client, edit_id, image_type)
         expected = [assets[name]['sha256'] for name in names]
         if actual != expected:
@@ -167,6 +149,7 @@ def require_snapshot(client: PlayClient, edit_id: str, assets: dict, stage: str)
 
 
 def submit(client: PlayClient, assets: dict) -> str:
+    groups = asset_types(assets)
     edit_id = start_edit(client)
     committed = False
     try:
@@ -174,7 +157,7 @@ def submit(client: PlayClient, assets: dict) -> str:
         listing = client.request('GET', f'/edits/{edit_id}/listings/{LOCALE}', stage='locale_check')
         if listing.get('language') != LOCALE:
             raise ListingError('The Korean store listing is not registered; refusing upload')
-        for image_type, names in ASSET_TYPES:
+        for image_type, names in groups:
             endpoint = path_for(edit_id, image_type)
             client.request('DELETE', endpoint, stage='images_replace')
             for name in names:
@@ -252,6 +235,8 @@ def require_r09_source() -> None:
 
 def publish_r09(client: PlayClient, assets: dict[str, dict]) -> dict:
     """Atomically submit verified ko-KR images and promote existing internal v10."""
+    if asset_types(assets) != ASSET_TYPES:
+        raise ListingError('The historical STORE-R09 release requires its original image set')
     edit_id = start_edit(client)
     committed = False
     try:

@@ -12,6 +12,12 @@ on:
       - 'app/build.gradle.kts'
       - 'app/src/main/**'
   workflow_dispatch:
+    inputs:
+      jeju_preview:
+        description: 'Only capture the eight-screen Jeju journey and focused layout checks'
+        required: false
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -63,6 +69,8 @@ jobs:
 
       - name: Capture actual Android UI and verify interactions
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          JEJU_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.jeju_preview == true }}
         with:
           api-level: 35
           target: google_apis
@@ -75,7 +83,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tripcanvas-2c-screens-${{ matrix.device }}
+          name: tripcanvas-2c-${{ github.event_name == 'workflow_dispatch' && inputs.jeju_preview == true && 'jeju-preview' || 'screens' }}-${{ matrix.device }}
           path: qa-output/
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Run Android lint once for the focused UI review
+        if: github.event_name == 'workflow_dispatch' && inputs.jeju_preview && matrix.device == 'phone'
+        run: ./gradlew :app:lintDebug --console=plain

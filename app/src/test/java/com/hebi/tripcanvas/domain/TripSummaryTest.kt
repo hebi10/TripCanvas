@@ -31,13 +31,23 @@ class TripSummaryTest {
         val other = trip.copy(id = "other")
         val future = trip.copy(id = "future", startDate = "2027-05-16")
         val later = trip.copy(id = "later", startDate = "2027-05-17")
+        val tied = future.copy(id = "tied")
         val past = trip.copy(id = "past", endDate = "2027-05-14")
         val results = prioritizeTrips(listOf(past, trip, later, other, future), now)
         assertEquals(listOf(trip, other, future, later, past), results.map { it.trip })
         assertEquals(listOf(trip, other), results.filter { it.featured }.map { it.trip })
         val filtered = prioritizeTrips(listOf(later, future), now)
         assertEquals(listOf(future), filtered.filter { it.featured }.map { it.trip })
+        val equallyNear = prioritizeTrips(listOf(future, later, tied), now)
+        assertEquals(listOf(future, tied), equallyNear.filter { it.featured }.map { it.trip })
         assertFalse(prioritizeTrips(listOf(past), now).single().featured)
+    }
+
+    @Test fun homeLineKeepsOnlyCountsAndConvertedSpending() {
+        val totals = ExpenseTotals("KRW", "12500".toBigDecimal(), mapOf("USD" to "12.50".toBigDecimal()), 2)
+        val spent = displayMoney("12500", "KRW")
+        assertEquals("일정 1 · 준비물 1/3 · 지출 $spent", featuredTripLine(1, 1, 3, totals))
+        assertEquals("일정 0 · 준비물 없음 · 지출 $spent", featuredTripLine(0, 0, 0, totals))
     }
 
     @Test fun localMidnightReplacesTheActionOnEachSideOfADayTrip() {
@@ -60,6 +70,10 @@ class TripSummaryTest {
         assertEquals(TripSummaryAction.CheckPacking, preparationFocus(1, 8, 12).action)
         assertEquals("준비물 4개 남음", preparationFocus(1, 8, 12).heading)
         assertEquals(TripSummaryAction.CheckSchedule, preparationFocus(1, 12, 12).action)
+        assertEquals(
+            listOf(TripSummaryAction.AddPacking, TripSummaryAction.CheckPacking),
+            TripSummaryAction.entries.filter { it.opensPacking }
+        )
     }
 
     @Test fun todaysFocusNeverBorrowsTomorrowOrShowsNotes() {
@@ -76,6 +90,12 @@ class TripSummaryTest {
         assertEquals("다음 일정 · 14:00", next.detail)
         assertFalse(next.toString().contains(item.note))
         assertEquals("다음 일정 · 시간 미정", focus(item.copy(startTime = null)).detail)
+        assertEquals(
+            listOf(TripSummaryAction.Visit, TripSummaryAction.Today),
+            TripSummaryAction.entries.filter { it.opensLive }
+        )
+        assertEquals("오늘의 여행", next.action.label)
+        assertEquals("오늘의 여행", focus(past).action.label)
     }
 
     @Test fun overflowInParticipantsTotalsStillOffersSettlementReview() {
@@ -91,7 +111,9 @@ class TripSummaryTest {
         assertEquals(TripSummaryAction.Report, completedFocus(solo, null).action)
         assertEquals(TripSummaryAction.Report, completedFocus(settlement.copy(transfers = emptyList()), null).action)
         assertEquals(TripSummaryAction.Report, completedFocus(settlement, settlement.fingerprint).action)
+        assertEquals("검토 완료", completedFocus(settlement, settlement.fingerprint).detail)
         assertEquals(TripSummaryAction.Settlement, completedFocus(settlement, "outdated").action)
+        assertEquals("정산 내역 검토", completedFocus(settlement, "outdated").action.label)
         val pending = settlement.copy(transfers = emptyList(), unconverted = 1, unallocated = 2)
         val focus = completedFocus(pending, null)
         assertEquals(TripSummaryAction.Settlement, focus.action)

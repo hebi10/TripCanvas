@@ -3,16 +3,13 @@ import hashlib
 import io
 import json
 import urllib.error
-import importlib.util
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 
-MOD = Path(__file__).resolve().parents[1] / 'listing_images.py'
-spec = importlib.util.spec_from_file_location('tripcanvas_listing_images', MOD)
-listing = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(listing)
+from scripts.play import listing_images as listing
+from scripts.play import verify_listing_assets as checks
 
 
 class FakePlay:
@@ -69,6 +66,27 @@ class ListingImagesTest(unittest.TestCase):
     def test_exact_ten_files_and_hashes(self):
         self.assertEqual(len(self.assets), 10)
         self.assertEqual(list(self.assets), list(listing.SPECS))
+
+    def test_jeju_order_is_used_for_upload_and_readback(self):
+        screens = ('01-summary.png', '02-schedule.png', '03-map.png', '04-bookings.png',
+                   '05-live.png', '06-expenses.png', '07-settlement.png', '08-report.png')
+        self.assertEqual([row[0] for row in checks.JEJU_SCREENS], list(screens))
+        assets = {name: self.assets[name] for name in checks.BRAND}
+        for name in screens:
+            data = name.encode()
+            assets[name] = {'data': data, 'sha256': hashlib.sha256(data).hexdigest()}
+        client = FakePlay()
+        listing.submit(client, assets)
+        self.assertEqual(client.remote['phoneScreenshots'], [assets[n]['sha256'] for n in screens])
+        self.assertFalse(client.working)
+
+    def test_mixed_screens_never_start_a_play_edit(self):
+        assets = dict(self.assets)
+        assets['01-summary.png'] = assets.pop('01-home.png')
+        client = FakePlay()
+        with self.assertRaises(listing.ListingError):
+            listing.submit(client, assets)
+        self.assertFalse(client.calls)
 
     def test_hash_tampering_rejected_before_upload(self):
         with tempfile.TemporaryDirectory() as temp:

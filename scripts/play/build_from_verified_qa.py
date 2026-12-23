@@ -11,11 +11,15 @@ import hashlib
 import io
 import json
 import re
-import shutil
 import sys
 from datetime import date
 from pathlib import Path
 from zipfile import ZipFile
+
+if __package__:
+    from . import verify_listing_assets as checks
+else:
+    import verify_listing_assets as checks
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -26,17 +30,16 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets" / "play-store" / "ko-KR"
 TARGET_WIDTH = 1350
 TARGET_HEIGHT = 2400
-TARGET_FILES = (
-    ("01-home.png", "2c", "01-home-light.png", "여행을 한눈에", "내 여행의 계획과 상태를 확인"),
-    ("02-workspace.png", "2c", "02a-workspace-overview-light.png", "여행 작업 공간", "일정·경비·준비물을 한곳에서"),
-    ("03-schedule.png", "2c", "02d-workspace-schedule-route.png", "날짜별 일정 관리", "시간과 장소를 한 화면에서"),
-    ("04-map.png", "3a", "03-map-all-light.png", "저장 장소와 지도", "장소와 여행 일정을 연결"),
-    ("05-checklist.png", "2c", "03-checklist-light.png", "준비물 체크리스트", "완료 항목과 남은 준비물 확인"),
-    ("06-expenses.png", "2c", "07-expenses-light.png", "예산과 지출 관리", "남은 예산과 미환산 지출 구분"),
-    ("07-settlement.png", "3b", "05-settlement-light.png", "동행자 비용 정산", "참가자별 지불·부담과 정산 제안"),
-    ("08-bookings.png", "3b", "08-bookings-light.png", "예약 자료 한곳에", "항공·숙소·교통 예약 정보 보관"),
-)
-ASSET_NAMES = ("store-icon-512.png", "feature-graphic-1024x500.png")
+CAPTIONS = {
+    "01-summary.png": ("제주에서 보낼 2박 3일", "출발 전 일정과 준비물을 한눈에 확인하세요"),
+    "02-schedule.png": ("날짜별 여행 일정", "동문시장부터 함덕 해변까지 시간순으로 정리하세요"),
+    "03-map.png": ("지도에서 보는 여행지", "날짜를 골라 방문할 장소와 위치를 확인하세요"),
+    "04-bookings.png": ("항공권과 숙소 예약", "비행기 출발과 체크인 시각을 한곳에서 확인하세요"),
+    "05-live.png": ("오늘의 여행", "다녀온 곳을 표시하고 지출도 바로 기록하세요"),
+    "06-expenses.png": ("예산과 지출", "얼마를 썼고 얼마가 남았는지 확인하세요"),
+    "07-settlement.png": ("동행자 정산", "각자 낸 돈과 부담액을 비교해 정산 제안을 검토하세요"),
+    "08-report.png": ("여행 리포트", "다녀온 장소와 지출을 돌아보세요"),
+}
 DEFAULT_FONTS = {
     "bold": [
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
@@ -65,31 +68,36 @@ def validate_provenance(evidence: dict, zips: dict[str, Path]) -> tuple[str, dic
     if not isinstance(source, str) or re.fullmatch(r"[a-f0-9]{40}", source) is None:
         raise ValueError("Expected verified 40-digit main_sha")
     runs = evidence.get("runs")
-    if not isinstance(runs, dict) or set(runs) != set(zips):
+    if not isinstance(runs, dict) or set(runs) != set(checks.SUITES) or set(runs) != set(zips):
         raise ValueError("Exactly 2c, 3a and 3b successful QA runs are required")
     checked = {}
     for kind, path in zips.items():
         row = runs[kind]
-        if (row.get("head_sha") != source or row.get("conclusion") != "success" or
-                not isinstance(row.get("run_id"), int) or row["run_id"] <= 0):
+        if (not isinstance(row, dict) or row.get("head_sha") != source or row.get("conclusion") != "success"
+                or type(row.get("run_id")) is not int or row["run_id"] <= 0):
             raise ValueError(f"{kind} evidence was not verified for exact main")
         actual = sha256(path.read_bytes())
         if row.get("artifact_sha256") != actual:
             raise ValueError(f"{kind} screenshot ZIP hash differs from verified evidence")
-        checked[kind] = {"run_id": row["run_id"], "sha256": actual}
+        checked[kind] = {
+            "run_id": row["run_id"], "sha256": actual, "head_sha": source,
+            "conclusion": row["conclusion"], "captures": {},
+        }
     return source, checked
 
 
-def get_qa_png(path: Path, filename: str) -> bytes:
+def get_qa_png(path: Path, suite: str, filename: str) -> bytes:
     with ZipFile(path, "r") as zipped:
         matches = [
             name for name in zipped.namelist()
             if name.startswith("screenshots/") and name.endswith("/" + filename)
         ]
-        if len(matches) != 1:
-            raise ValueError(f"Missing or duplicate real Android PNG {filename} in {path.name}")
+        if matches != [f"screenshots/{checks.SUITES[suite]}/{filename}"]:
+            raise ValueError(f"Missing, misplaced or duplicate Android PNG {filename} in {path.name}")
         data = zipped.read(matches[0])
     with Image.open(io.BytesIO(data)) as image:
+        if image.format != "PNG":
+            raise ValueError(f"Expected Android PNG: {filename}")
         image.verify()
     with Image.open(io.BytesIO(data)) as image:
         width, height = image.size
@@ -140,26 +148,32 @@ def main() -> int:
     output = args.output.resolve()
     if output == ASSETS.resolve() and not args.allow_replace_assets:
         raise ValueError("Refusing to replace checked-in store assets without explicit flag")
+    if {p.name for p in output.glob("*.png")} - set(checks.specs(checks.JEJU_SCREENS)):
+        raise ValueError("Use a separate staging directory without older store screenshots")
     zips = {kind: getattr(args, "qa_" + kind) for kind in ("2c", "3a", "3b")}
     evidence = json.loads(args.evidence.read_text(encoding="utf-8"))
     main_sha, verified = validate_provenance(evidence, zips)
     fonts = (font_path("bold", args.font_bold), font_path("regular", args.font_regular))
 
+    # The regression captures still gate the batch. Only the eight Jeju originals go into the listing.
+    for _, group, qa_name in checks.LEGACY_SCREENS:
+        original = get_qa_png(zips[group], group, qa_name)
+        verified[group]["captures"][qa_name] = sha256(original)
     outputs = []
-    for icon in ASSET_NAMES:
+    for icon in checks.BRAND:
         raw = (ASSETS / icon).read_bytes()
         outputs.append((icon, raw, "Existing verified TripCanvas icon/feature graphic"))
-    for filename, group, qa_name, title, subtitle in TARGET_FILES:
-        original = get_qa_png(zips[group], qa_name)
+    for filename, group, qa_name in checks.JEJU_SCREENS:
+        title, subtitle = CAPTIONS[filename]
+        original = get_qa_png(zips[group], group, qa_name)
+        digest = sha256(original)
+        verified[group]["captures"][qa_name] = digest
         image = compose(original, title, subtitle, fonts)
         provenance = (f"Real Android {group} run {verified[group]['run_id']}; " +
-                      f"{qa_name}; original_png_sha256={sha256(original)}")
+                      f"{qa_name}; original_png_sha256={digest}")
         outputs.append((filename, image, provenance))
-    output.mkdir(parents=True, exist_ok=True)
     manifest_entries = []
     for idx, (name, data, note) in enumerate(outputs):
-        target = output / name
-        target.write_bytes(data)
         with Image.open(io.BytesIO(data)) as image:
             dimensions, mode = list(image.size), image.mode
         manifest_entries.append({
@@ -178,6 +192,10 @@ def main() -> int:
         "source_workflow_runs": verified,
         "files": manifest_entries
     }
+    checks.check_manifest(manifest)
+    output.mkdir(parents=True, exist_ok=True)
+    for name, data, _ in outputs:
+        (output / name).write_bytes(data)
     (output / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Prepared 8 real-UI screenshots and 2 unchanged brand assets in {output}")

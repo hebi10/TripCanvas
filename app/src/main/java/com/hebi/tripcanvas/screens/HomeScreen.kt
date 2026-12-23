@@ -41,7 +41,6 @@ import com.hebi.tripcanvas.data.ChecklistRepository
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.ItineraryRepository
 import com.hebi.tripcanvas.data.TripRepository
-import com.hebi.tripcanvas.data.local.TripBudgetEntity
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripDivider
@@ -61,6 +60,7 @@ import com.hebi.tripcanvas.domain.HomeTrip
 import com.hebi.tripcanvas.domain.TripPhase
 import com.hebi.tripcanvas.domain.calculateExpenseTotals
 import com.hebi.tripcanvas.domain.displayMoney
+import com.hebi.tripcanvas.domain.featuredTripLine
 import com.hebi.tripcanvas.domain.phase
 import com.hebi.tripcanvas.domain.prioritizeTrips
 import com.hebi.tripcanvas.domain.summaryTiming
@@ -304,8 +304,12 @@ private fun TripListCard(
 ) {
     val p = TripDesign.palette
     val trip = entry.trip
-    val destination = listOf(trip.country, trip.city).filter { it.isNotBlank() }.joinToString(" · ")
-    val dates = trip.startDate.replace('-', '.') + " ~ " + trip.endDate.replace('-', '.')
+    val destination = if (entry.featured) {
+        trip.city.ifBlank { trip.country }
+    } else {
+        listOf(trip.country, trip.city).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+    val dates = tripDateRange(trip.startDate, trip.endDate)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpen,
@@ -393,7 +397,7 @@ private fun TripListCard(
             }
             if (checklistRepository != null && expenseRepository != null) {
                 if (entry.featured && itineraryRepository != null) {
-                    HomeTripMetrics(trip, entry.phase, itineraryRepository, checklistRepository, expenseRepository)
+                    HomeTripMetrics(trip, itineraryRepository, checklistRepository, expenseRepository)
                 } else {
                     CompactTripMetrics(trip, checklistRepository, expenseRepository)
                 }
@@ -409,14 +413,12 @@ private data class HomeTripSummary(
     val schedules: Int,
     val completed: Int,
     val total: Int,
-    val totals: ExpenseTotals,
-    val budget: TripBudgetEntity?
+    val totals: ExpenseTotals
 )
 
 @Composable
 private fun HomeTripMetrics(
     trip: TripEntity,
-    phase: TripPhase,
     itinerary: ItineraryRepository,
     checklist: ChecklistRepository,
     expenses: ExpenseRepository
@@ -425,21 +427,30 @@ private fun HomeTripMetrics(
         combine(
             itinerary.observeTripCount(trip.id),
             checklist.observe(trip.id),
-            expenses.observe(trip.id),
-            expenses.observeBudget(trip.id)
-        ) { schedules, items, entries, budget ->
+            expenses.observe(trip.id)
+        ) { schedules, items, entries ->
             HomeTripSummary(
                 schedules, items.count { it.checked }, items.size,
-                calculateExpenseTotals(entries, trip.currencyCode), budget
+                calculateExpenseTotals(entries, trip.currencyCode)
             )
         }.map<HomeTripSummary, HomeTripSummary?> { it }.catch { emit(null) }
     }
     val summary by flow.collectAsState(initial = null)
-    summary?.let {
+    summary?.let { data ->
+        val p = TripDesign.palette
         TripDivider()
-        if (phase == TripPhase.Upcoming) SummaryLine("일정", "${it.schedules}개")
-        SummaryPacking(it.completed, it.total)
-        SummaryExpenses(it.totals, it.budget, showBudgetFirst = phase == TripPhase.Upcoming)
+        Text(
+            featuredTripLine(data.schedules, data.completed, data.total, data.totals),
+            style = MaterialTheme.typography.bodyMedium,
+            color = p.textPrimary
+        )
+        data.totals.unconvertedByCurrency.forEach { (code, amount) ->
+            Text(
+                "${displayMoney(amount.toPlainString(), code)} 별도 · 미환산 외화 제외",
+                style = MaterialTheme.typography.bodyMedium,
+                color = p.warning
+            )
+        }
     }
 }
 

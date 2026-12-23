@@ -1,0 +1,30 @@
+package com.hebi.tripcanvas.screens
+
+import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
+
+// Keep the natural widths when all six chips fit. Otherwise use equal-width columns.
+internal fun bookingFilterColumnWidths(chips: List<Int>, width: Int, gap: Int): List<Int> {
+    if (chips.sum() + gap * (chips.size - 1) <= width) return chips
+    val columns = if (chips.max() * 3 + gap * 2 <= width) 3 else 2
+    val usable = (width - gap * (columns - 1)).coerceAtLeast(0)
+    return List(columns) { usable / columns + if (it < usable % columns) 1 else 0 }
+}
+
+internal fun bookingListLabel(text: String, reference: String): String =
+    if (reference.isBlank()) text else text.replace(reference, "•••", ignoreCase = true)
+
+internal sealed interface BookingFileChoice {
+    data object Missing : BookingFileChoice
+    data object Choose : BookingFileChoice
+    data class Open(val document: BookingAttachmentEntity) : BookingFileChoice
+}
+
+internal fun bookingFileChoice(
+    files: List<BookingAttachmentEntity>,
+    selectedId: String? = null
+): BookingFileChoice {
+    if (selectedId == null && files.size > 1) return BookingFileChoice.Choose
+    // Recheck the exact selection even if only one (different) file remains.
+    val document = if (selectedId == null) files.singleOrNull() else files.find { it.id == selectedId }
+    return if (document == null) BookingFileChoice.Missing else BookingFileChoice.Open(document)
+}

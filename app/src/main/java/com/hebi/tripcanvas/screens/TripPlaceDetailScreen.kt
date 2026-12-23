@@ -96,7 +96,7 @@ fun TripPlaceDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
                     ) {
                         Text(
-                            item.date + " · " + item.title,
+                            tripDateLabel(item.date) + " · " + item.title,
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.textPrimary
                         )

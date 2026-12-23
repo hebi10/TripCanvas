@@ -47,7 +47,9 @@ jobs:
           names = {
               '2c': ['01-home-light.png', '02a-workspace-overview-light.png',
                      '02d-workspace-schedule-route.png', '03-checklist-light.png',
-                     '07-expenses-light.png'],
+                     '07-expenses-light.png', 'jeju-01-summary.png', 'jeju-02-schedule.png',
+                     'jeju-03-map.png', 'jeju-04-bookings.png', 'jeju-05-live.png',
+                     'jeju-06-expenses.png', 'jeju-07-settlement.png', 'jeju-08-report.png'],
               '3a': ['03-map-all-light.png'],
               '3b': ['05-settlement-light.png', '08-bookings-light.png'],
           }
@@ -55,10 +57,11 @@ jobs:
           for kind, group in names.items():
               path = root / f'{kind}.zip'
               with zipfile.ZipFile(path, 'w') as archive:
-                  for filename in group:
+                  suite = {'2c': 'qa', '3a': 'qa3a', '3b': 'qa3b'}[kind]
+                  for index, filename in enumerate(group):
                       tmp = BytesIO()
-                      Image.new('RGB', (1080, 1920), '#EEEEEE').save(tmp, 'PNG')
-                      archive.writestr('screenshots/qa/' + filename, tmp.getvalue())
+                      Image.new('RGB', (1080, 2400), (238, 238, index)).save(tmp, 'PNG')
+                      archive.writestr(f'screenshots/{suite}/{filename}', tmp.getvalue())
               runs[kind] = {
                   'head_sha': '0'*40, 'conclusion': 'success', 'run_id': 1,
                   'artifact_sha256': hashlib.sha256(path.read_bytes()).hexdigest()

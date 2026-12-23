@@ -39,6 +39,14 @@ class TripDayNavigationTest {
         )
     }
 
+    @Test fun sixDayTripKeepsBoundaryDatesVisibleWhenTheTripCrossesYears() {
+        val start = LocalDate.parse("2026-12-30")
+        val end = start.plusDays(5)
+        assertTrue(scheduleUsesDatePicker(start, end))
+        assertEquals(listOf(start, start.plusDays(1), start.plusDays(2)), visibleScheduleDates(start, end, start))
+        assertEquals(listOf(end.minusDays(2), end.minusDays(1), end), visibleScheduleDates(start, end, end))
+    }
+
     @Test fun shortTripsUseOnlyDateChipsWhileLongTripsKeepDatePicker() {
         val start = LocalDate.parse("2026-11-20")
         assertFalse(scheduleUsesDatePicker(start, start))

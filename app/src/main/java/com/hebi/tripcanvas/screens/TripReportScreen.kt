@@ -104,7 +104,8 @@ fun TripReportScreen(
             Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
                 Text(data.title, style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
                 Text(
-                    listOf(data.destination, "${data.start} ~ ${data.end}").filter(String::isNotBlank).joinToString("\n"),
+                    listOf(data.destination, tripDateRange(data.start.toString(), data.end.toString()))
+                        .filter(String::isNotBlank).joinToString("\n"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )

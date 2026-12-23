@@ -43,8 +43,18 @@ import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+private enum class ReviewAction { Confirm, Revoke }
+
+internal fun settlementReviewTimeLabel(millis: Long, zoneId: String): String {
+    val local = Instant.ofEpochMilli(millis).atZone(ZoneId.of(zoneId))
+    val date = tripDateLabel(local.toLocalDate().toString())
+    val time = local.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
+    return "$date $time · ${tripZoneLabel(local)}"
+}
 
 @Composable
 fun TripSettlementScreen(
@@ -85,12 +95,38 @@ fun TripSettlementScreen(
     val summary = calculation?.getOrNull()
     var showReview by rememberSaveable(tripId) { mutableStateOf(false) }
     var selectedPerson by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
-    val confirmed = summary != null && confirmation?.fingerprint == summary.fingerprint
+    val savedReview = confirmation
+    val confirmed = summary != null && savedReview?.fingerprint == summary.fingerprint
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var failedAction by remember(tripId, summary?.fingerprint, savedReview) {
+        mutableStateOf<ReviewAction?>(null)
+    }
+
+    fun updateReview(action: ReviewAction) {
+        if (busy || summary == null) return
+        if (action == ReviewAction.Confirm && (!summary.readyToConfirm || confirmed)) return
+        if (action == ReviewAction.Revoke && savedReview == null) return
+        busy = true
+        failedAction = null
+        scope.launch {
+            try {
+                when (action) {
+                    ReviewAction.Confirm -> finance.confirm(tripId)
+                    ReviewAction.Revoke -> finance.revokeConfirmation(tripId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                failedAction = action
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     TripPageFrame(
         title = "동행자 정산", onBack = onBack, contentSpacing = TripSpacing.sm,
+        tripName = trip?.title,
         trailingActions = {
             TextButton(onClick = onParticipants, enabled = !busy) {
                 Text("동행자 관리")
@@ -109,23 +145,12 @@ fun TripSettlementScreen(
                 TripPrimaryButton(
                     label = when {
                         busy -> "처리 중"
-                        confirmed -> "확인 완료"
-                        else -> "현재 정산 내역 확인"
+                        confirmed -> "검토 완료"
+                        else -> "검토 완료로 표시"
                     },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !busy && report.readyToConfirm && !confirmed,
-                    onClick = {
-                        busy = true; error = null
-                        scope.launch {
-                            try {
-                                finance.confirm(tripId)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failed: Exception) {
-                                error = failed.message ?: "정산을 완료할 수 없습니다."
-                            } finally { busy = false }
-                        }
-                    }
+                    onClick = { updateReview(ReviewAction.Confirm) }
                 )
             }
         }
@@ -150,10 +175,19 @@ fun TripSettlementScreen(
             }
             val balancesById = remember(report) { report.balances.associateBy { it.participantId } }
             val sharesByExpense = remember(shares) { shares.orEmpty().groupBy { it.expenseId } }
-            TripSectionHeading(
-                title = current.title,
-                supportingText = "기본 통화 " + current.currencyCode
-            )
+            failedAction?.let { action ->
+                TripErrorState(
+                    title = "정산 검토 오류",
+                    description = when (action) {
+                        ReviewAction.Confirm -> "검토 완료를 기록하지 못했습니다."
+                        ReviewAction.Revoke -> "검토 완료를 취소하지 못했습니다."
+                    },
+                    onRetry = { updateReview(action) }
+                )
+            }
+            if (savedReview != null && !confirmed) {
+                TripStatusTag("내역 변경 · 재검토 필요", TripStatusTone.Warning)
+            }
             if (people.isEmpty()) {
                 TripEmptyState("등록한 동행자가 없습니다", "동행자 관리에서 결제자와 분담 대상을 등록해 주세요.")
             }
@@ -175,7 +209,7 @@ fun TripSettlementScreen(
                             color = palette.textPrimary
                         )
                         Text(
-                            if (outsideRange.isEmpty()) "미완료 지출은 정산에서 제외했어요. 환율과 분담을 입력한 후 정산을 확인해 주세요."
+                            if (outsideRange.isEmpty()) "미완료 지출은 정산에서 제외했어요. 환율과 분담을 입력한 후 정산 내역을 검토해 주세요."
                             else "위 지출은 정산에서 제외했어요. 금액과 환율을 확인해 주세요.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary
@@ -196,7 +230,7 @@ fun TripSettlementScreen(
                             entries.forEach { entry ->
                                 if (entry.id in outsideRange) {
                                     Text(
-                                        entry.occurredAtLocal.substringBefore("T") + " · " +
+                                        expenseDateTimeLabel(entry.occurredAtLocal) + " · " +
                                             entry.amountDecimal + " " + entry.currencyCode + " · 정산 범위 초과",
                                         color = palette.warning
                                     )
@@ -221,7 +255,7 @@ fun TripSettlementScreen(
             }
             TripSectionHeading(
                 title = "정산 제안 " + report.transfers.size + "건",
-                supportingText = "분담을 확정한 ${report.includedExpenses}건 기준"
+                supportingText = "분담을 확정한 ${report.includedExpenses}건 기준 · 기본 통화 ${current.currencyCode}"
             )
             if (report.transfers.isEmpty()) {
                 Text(
@@ -249,10 +283,24 @@ fun TripSettlementScreen(
                                 amount = displayMinor(transfer.amountMinor, report.baseCurrencyCode)
                             )
                         }
-                        Text("실제 송금은 진행되지 않습니다.", style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary)
                     }
                 }
+            }
+            Text("실제 송금은 진행되지 않습니다.", style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary)
+            if (savedReview != null) {
+                if (confirmed) {
+                    Text(
+                        "검토 완료 시각 " + settlementReviewTimeLabel(savedReview.confirmedAtMillis, current.timeZoneId),
+                        style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary
+                    )
+                }
+                TripSecondaryButton(
+                    label = "검토 완료 취소",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    onClick = { updateReview(ReviewAction.Revoke) }
+                )
             }
             if (report.balances.isNotEmpty()) {
                 TripSectionHeading("참가자별 지불·부담")
@@ -302,46 +350,6 @@ fun TripSettlementScreen(
                     }
                 }
             }
-            TripSectionHeading(
-                title = when {
-                    confirmed -> "정산 완료 확인"
-                    confirmation != null -> "내역 변경 · 재확인 필요"
-                    else -> "정산 검토 중"
-                },
-                supportingText = if (confirmed) {
-                    val date = confirmation!!.confirmedAtMillis
-                    val zone = ZoneId.of(current.timeZoneId)
-                    "확인 시각 " + DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-                        .withZone(zone).format(Instant.ofEpochMilli(date)) + " · " + zone.id
-                } else if (entries.isEmpty()) "정산할 지출이 없습니다."
-                else "현재 지출 내역을 기준으로 다시 계산했습니다."
-            )
-            if (error != null) {
-                TripErrorState(
-                    title = "정산 확인 오류",
-                    description = requireNotNull(error),
-                    onRetry = { error = null }
-                )
-            }
-            if (confirmation != null) {
-                TripSecondaryButton(
-                    label = "정산 완료 표시 철회",
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
-                    onClick = {
-                        busy = true; error = null
-                        scope.launch {
-                            try {
-                                finance.revokeConfirmation(tripId)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failed: Exception) {
-                                error = "정산 상태 변경에 실패했습니다."
-                            } finally { busy = false }
-                        }
-                    }
-                )
-            }
             if (pending == 0 && entries.isNotEmpty()) {
                 TripSectionHeading("지출별 환율·분담 검토")
                 entries.forEach { entry -> SettlementExpenseLink(entry, onExpenseSplit) }
@@ -360,7 +368,7 @@ private fun SettlementExpenseLink(
     val p = TripDesign.palette
     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
         Text(
-            expense.occurredAtLocal.replace("T", " ").take(16) + " · " +
+            expenseDateTimeLabel(expense.occurredAtLocal) + " · " +
                 ExpenseCategory.valueOf(expense.category).label + reason?.let { " · $it" }.orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
             color = if (reason == null) p.textSecondary else p.warning
