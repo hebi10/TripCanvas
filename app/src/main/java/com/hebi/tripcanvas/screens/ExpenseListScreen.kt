@@ -604,17 +604,13 @@ private fun ExpenseListRow(
     val time = item.occurredAtLocal.substringAfter("T").take(5)
     val linkedPlace = place?.takeIf { it.isNotBlank() }
     Column(
-        modifier = Modifier.padding(vertical = TripSpacing.xs),
+        modifier = Modifier.padding(top = TripSpacing.xxs),
         verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
     ) {
         ExpenseAmountLine(
             title = linkedPlace ?: category,
-            amount = displayMoney(item.amountDecimal, item.currencyCode)
-        )
-        Text(
-            if (linkedPlace == null) time else "$category · $time",
-            style = MaterialTheme.typography.bodyMedium,
-            color = p.textSecondary
+            amount = displayMoney(item.amountDecimal, item.currencyCode),
+            details = if (linkedPlace == null) time else "$category · $time"
         )
         if (item.note.isNotBlank()) {
             Text(item.note, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
@@ -651,20 +647,30 @@ private fun ExpenseListRow(
 }
 
 @Composable
-internal fun ExpenseAmountLine(title: String, amount: String) {
+internal fun ExpenseAmountLine(title: String, amount: String, details: String? = null) {
     val p = TripDesign.palette
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val largeText = LocalDensity.current.fontScale >= 1.4f
         if (maxWidth < 280.dp || largeText || amount.length > 14 || title.length > 16) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                if (details != null) {
+                    Text(details, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                }
                 Text(amount, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
                     style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
             }
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                    Text(title, Modifier.align(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                    if (details != null) {
+                        Text(details, Modifier.align(Alignment.CenterVertically),
+                            style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    }
+                }
                 Text(amount, textAlign = TextAlign.End, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
             }
         }

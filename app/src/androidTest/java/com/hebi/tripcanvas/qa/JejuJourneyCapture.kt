@@ -101,13 +101,17 @@ internal class JejuJourneyCapture(
     }
 
     // Reuse the real route and map just captured as local travel documents.
-    private fun attachCapture(name: String, title: String) {
+    private fun captureUri(name: String): android.net.Uri {
         val root = File(context.filesDir, "restored_media").apply { mkdirs() }
         val copy = File.createTempFile("jeju-", ".png", root)
         File(folder, "$name.png").inputStream().use { source ->
             copy.outputStream().use { sink -> source.copyTo(sink) }
         }
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".restoredmedia", copy)
+        return FileProvider.getUriForFile(context, context.packageName + ".restoredmedia", copy)
+    }
+
+    private fun attachCapture(name: String, title: String) {
+        val uri = captureUri(name)
         runBlocking {
             database.bookingDao().addAttachment(
                 BookingAttachmentEntity(name, "lodge", uri.toString(), title, "image/png", 1L)
@@ -208,7 +212,7 @@ internal class JejuJourneyCapture(
             open("경비·정산 열기", "USD 12.50 · 1건 합계 제외 · 환율 입력", true)
             save("review-07-pending")
             val button = requireNotNull(device.findObject(By.text("+ 지출 추가"))).visibleBounds
-            for (label in listOf("USD 12.50", "KRW 30,000")) {
+            for (label in listOf("USD 12.50", "KRW 30,000", "KRW 120,000")) {
                 val bounds = requireNotNull(device.findObject(By.text(label))) { "Missing expense $label" }.visibleBounds
                 assertTrue("Expense $label hidden by add action", bounds.height() > 0 && bounds.bottom <= button.top)
             }
@@ -266,6 +270,7 @@ internal class JejuJourneyCapture(
             visible(secondTrip.title)
             save("tc04-02-trips")
             open(title, "원본 확인")
+            visible("원본 3/3개 선택 · 1개 확인 필요")
             visible("파일 만들기")
             save("tc04-03-originals")
             open("원본 제외", "원본 2/3개 포함 · 1개 제외")
@@ -276,7 +281,10 @@ internal class JejuJourneyCapture(
             visible("원본 확인")
             assertTrue(runBlocking { database.backupDao().allBookingAttachments().size == 3 })
         }
-        stage("17T10:00", trip) {
+        val withPhoto = trip.copy(moments = trip.moments.map {
+            if (it.caption == "서우봉 해안 산책로") it.copy(photoUri = captureUri("jeju-03-map").toString()) else it
+        })
+        stage("17T10:00", withPhoto) {
             open(title, "여행 요약")
             open("경비·정산 열기", "KRW 200,000", true)
             open("동행자 정산 보기", "현지 → 민재", true)
@@ -292,6 +300,8 @@ internal class JejuJourneyCapture(
             open("보관함 열기", "여행 준비", true)
             open("여행 기록 열기", "방문·사진 기록", true)
             open("기록 관리: 서우봉 해안 산책로", "메모 수정", true)
+            visible("사진 바꾸기")
+            visible("사진 연결 해제")
             visible("기록 삭제")
             save("tc04-07-moment-actions")
             open("메모 수정", "기록 메모 수정")
