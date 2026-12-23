@@ -206,12 +206,15 @@ fun TripMapScreen(
                 dateError = null
                 onDateChanged(date)
             }
-            ScheduleDateChips(
-                dates = visibleScheduleDates(start, end, pivot),
-                selectedDate = selectedDate,
-                includeAll = true,
-                onSelect = ::selectDate
-            )
+            val dateRow = remember { BringIntoViewRequester() }
+            Column(Modifier.fillMaxWidth().bringIntoViewRequester(dateRow)) {
+                ScheduleDateChips(
+                    dates = visibleScheduleDates(start, end, pivot),
+                    selectedDate = selectedDate,
+                    includeAll = true,
+                    onSelect = ::selectDate
+                )
+            }
             if (scheduleUsesDatePicker(start, end)) {
                 TripDateField(
                     label = "다른 날짜 선택", date = pivot.toString(), error = dateError,
@@ -223,6 +226,14 @@ fun TripMapScreen(
                 )
             }
             val scope = rememberCoroutineScope()
+            val routePanel: @Composable () -> Unit = {
+                TripRouteComparisonPanel(
+                    selectedDate, schedules, savedPlaces,
+                    onSelectDate = { scope.launch { dateRow.bringIntoView() } },
+                    onTimeline = onTimeline,
+                    onPlace = onPlace
+                )
+            }
             val missingCard = remember { BringIntoViewRequester() }
             val missingFocus = remember { FocusRequester() }
             val firstMissingId = unlocated.firstOrNull()?.id
@@ -290,7 +301,7 @@ fun TripMapScreen(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = onSearch ?: onManagePlaces
                         )
-                        TripRouteComparisonPanel(selectedDate = selectedDate, schedules = schedules, savedPlaces = savedPlaces)
+                        routePanel()
                         TripMapPlacesPane(
                             visiblePlaces = visiblePlaces,
                             firstMissingId = firstMissingId,
@@ -352,11 +363,7 @@ fun TripMapScreen(
                                 )
                             }
                         }
-                        TripRouteComparisonPanel(
-                            selectedDate = selectedDate,
-                            schedules = schedules,
-                            savedPlaces = savedPlaces
-                        )
+                        routePanel()
                     }
                 }
             }

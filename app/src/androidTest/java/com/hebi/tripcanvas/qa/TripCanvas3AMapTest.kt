@@ -120,7 +120,7 @@ class TripCanvas3AMapTest {
                         "태블릿 장소 목록이 지도 오른쪽에 표시되지 않았습니다.",
                         listHeader.visibleBounds.left >= mapBounds.right - 12
                     )
-                    device.findObject(By.text("이동 경로 비교"))?.let { heading ->
+                    device.findObject(By.text("이동 구간"))?.let { heading ->
                         assertTrue(
                             "경로 비교가 지도 또는 장소 패널을 가립니다.",
                             heading.visibleBounds.top >= maxOf(mapBounds.bottom, listHeader.visibleBounds.bottom)
@@ -257,13 +257,16 @@ class TripCanvas3AMapTest {
                 device.executeShellCommand("settings put system font_scale 1.6")
                 SystemClock.sleep(2000)
                 capture("09-map-font160")
-                awaitText("이동 경로 비교")
-                awaitText("선택 교통수단: 차량")
+                awaitText("이동 구간")
+                awaitText("날짜 선택")
+                assertTrue(!device.hasObject(By.text("도보")) && !device.hasObject(By.text("경로 조회")))
                 capture("10-route-compare-dark-font160")
-                click("도보")
-                awaitText("선택 교통수단: 도보")
-                awaitText("이동을 비교할 여행 날짜를 선택해 주세요.")
-                capture("11-route-mode-dark-font160")
+                click("날짜 선택")
+                click("11/11 수")
+                awaitText("장소 1 · 지도 핀 1")
+                awaitText("일정에 장소를 두 곳 이상 연결하면 이동 순서가 표시됩니다.")
+                assertTrue(!device.hasObject(By.text("차량")) && !device.hasObject(By.text("경로 조회")))
+                capture("11-route-single-stop-dark-font160")
             }
         } finally {
             device.executeShellCommand("settings put system font_scale 1.0")
