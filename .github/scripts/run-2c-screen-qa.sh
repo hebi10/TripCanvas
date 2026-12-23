@@ -26,6 +26,9 @@ done
 for screen in review-01-home review-05-checklist review-07-pending compare-03-schedule compare-07-expenses; do
   test -s "qa-output/screenshots/qa/$screen.png"
 done
+for screen in 01-backup 02-trips 03-originals 04-excluded 05-exclusion-confirm 06-share 07-moment-actions 08-memo 09-check-files 10-add-file 11-legs; do
+  test -s "qa-output/screenshots/qa/tc04-$screen.png"
+done
 
 find qa-output -type f -print | sort > qa-output/files.txt
 find qa-output/screenshots -type f -name '*.png' -print0 | sort -z | xargs -0 -r sha256sum > qa-output/screenshots-sha256.txt

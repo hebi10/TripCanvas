@@ -303,6 +303,7 @@ private fun TransferReview(
     val palette = TripDesign.palette
     val included = selection.included.size
     val omitted = selection.omitted.size
+    val unreadable = selection.included.count { it.problem != null }
     val excluded = remember(selection) { selection.omitted.map { it.key }.toSet() }
     val sorted = remember(plan) {
         plan.originals.sortedWith(compareByDescending<com.hebi.tripcanvas.data.backup.TransferCheck> { it.problem != null }
@@ -317,10 +318,16 @@ private fun TransferReview(
     Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
         Text(
-            sourceSummary(included, omitted),
-            style = MaterialTheme.typography.titleMedium, color = palette.primaryAction
+            when {
+                unreadable > 0 -> "원본 $included/${included + omitted}개 선택 · ${unreadable}개 확인 필요"
+                selection.problem != null -> "원본 $included/${included + omitted}개 선택 · ${omitted}개 제외"
+                else -> sourceSummary(included, omitted)
+            },
+            style = MaterialTheme.typography.titleMedium,
+            color = if (selection.problem == null) palette.primaryAction else palette.warning
         )
-        TransferNote("선택 용량 " + formatTransferSize(selection.bytes) + " / 20MiB")
+        val sizeLabel = if (unreadable > 0) "확인된 용량 " else "선택 용량 "
+        TransferNote(sizeLabel + formatTransferSize(selection.bytes) + " / 20MiB")
         selection.problem?.let {
             Text(it, color = palette.warning, style = MaterialTheme.typography.bodyMedium)
         }

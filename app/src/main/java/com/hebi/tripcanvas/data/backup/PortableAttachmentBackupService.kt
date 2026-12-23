@@ -119,7 +119,9 @@ class PortableAttachmentBackupService(
             } else {
                 val reference = bookings.getValue(requireNotNull(source.bookingId)).referenceNumber
                 val name = requireNotNull(source.displayName)
-                "예약 · " + (if (reference.isBlank()) name else name.replace(reference, "•••", ignoreCase = true))
+                val masked = if (reference.isBlank()) name else name.replace(reference, "•••", ignoreCase = true)
+                // A repeated short confirmation number can expand when masked.
+                "예약 · " + masked.take(250)
             }
             val replacement = replacements[key]
             context.contentResolver.inspectOriginal(

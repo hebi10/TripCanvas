@@ -57,6 +57,23 @@ internal class JejuJourneyCapture(
         visible(marker)
     }
 
+    // Fixed app bars can sit entirely inside the scroll navigator's edge margins
+    // on a tablet. Tap the visible app control itself and verify its destination.
+    private fun fixedAction(label: String, marker: String, description: Boolean = false) {
+        val selector = if (description) By.desc(label) else By.text(label)
+        val node = device.wait(Until.findObject(selector.pkg(context.packageName)), 8000)
+            ?: throw AssertionError("Missing app action: $label")
+        val control = generateSequence(node) { it.parent }.take(12).firstOrNull { it.isClickable }
+            ?: throw AssertionError("No button for $label")
+        assertTrue("Unavailable action $label", control.isEnabled && !control.visibleBounds.isEmpty)
+        control.click()
+        device.waitForIdle()
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+        }
+        visible(marker)
+    }
+
     private fun save(name: String) {
         device.waitForIdle()
         SystemClock.sleep(400)
@@ -76,18 +93,28 @@ internal class JejuJourneyCapture(
                 }
             }
             visible(title)
-            actions()
+            try {
+                actions()
+            } catch (failure: AssertionError) {
+                save("jeju-failure")
+                device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
+                throw failure
+            }
         }
     }
 
     // Reuse the real route and map just captured as local travel documents.
-    private fun attachCapture(name: String, title: String) {
+    private fun captureUri(name: String): android.net.Uri {
         val root = File(context.filesDir, "restored_media").apply { mkdirs() }
         val copy = File.createTempFile("jeju-", ".png", root)
         File(folder, "$name.png").inputStream().use { source ->
             copy.outputStream().use { sink -> source.copyTo(sink) }
         }
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".restoredmedia", copy)
+        return FileProvider.getUriForFile(context, context.packageName + ".restoredmedia", copy)
+    }
+
+    private fun attachCapture(name: String, title: String) {
+        val uri = captureUri(name)
         runBlocking {
             database.bookingDao().addAttachment(
                 BookingAttachmentEntity(name, "lodge", uri.toString(), title, "image/png", 1L)
@@ -188,7 +215,7 @@ internal class JejuJourneyCapture(
             open("경비·정산 열기", "USD 12.50 · 1건 합계 제외 · 환율 입력", true)
             save("review-07-pending")
             val button = requireNotNull(device.findObject(By.text("+ 지출 추가"))).visibleBounds
-            for (label in listOf("USD 12.50", "KRW 30,000")) {
+            for (label in listOf("USD 12.50", "KRW 30,000", "KRW 120,000")) {
                 val bounds = requireNotNull(device.findObject(By.text(label))) { "Missing expense $label" }.visibleBounds
                 assertTrue("Expense $label hidden by add action", bounds.height() > 0 && bounds.bottom <= button.top)
             }
@@ -210,6 +237,102 @@ internal class JejuJourneyCapture(
             visible("USD 12.50 · 1건 합계 제외 · 환율 입력")
             visible("+ 지출 추가")
             save("compare-07-expenses")
+        }
+        captureImprovements(completed)
+    }
+
+    private fun reveal(label: String) {
+        val target = By.text(label)
+        repeat(10) {
+            if (device.wait(Until.hasObject(target), 900)) return
+            navigator.scroll(true)
+        }
+        visible(label)
+    }
+
+    private fun captureImprovements(trip: TripBackupSnapshot) {
+        // Travel files are tested with two readable documents and a third reference
+        // whose source is missing. Nothing in this exercise reaches a sharing app.
+        val secondTrip = trip.trips.single().copy(id = "busan", title = "부산 바다 여행", city = "부산",
+            startDate = "2027-07-03", endDate = "2027-07-04")
+        stage("17T10:00", trip.copy(trips = trip.trips + secondTrip)) {
+            attachCapture("jeju-03-map", "제주 여행 지도.png")
+            attachCapture("jeju-02-schedule", "둘째 날 일정.png")
+            val missing = FileProvider.getUriForFile(context, context.packageName + ".restoredmedia",
+                File(context.filesDir, "restored_media/missing-flight.pdf"))
+            runBlocking {
+                database.bookingDao().addAttachment(BookingAttachmentEntity(
+                    "missing-flight", "flight", missing.toString(), "항공권.pdf", "application/pdf", 2L
+                ))
+            }
+            fixedAction("설정", "화면 모드", true)
+            open("로컬 백업·복원", "백업·복원")
+            visible("여행 한 건 옮기기")
+            save("tc04-01-backup")
+            open("여행 한 건 옮기기", "파일로 만들 여행")
+            visible(secondTrip.title)
+            save("tc04-02-trips")
+            open(title, "원본 확인")
+            visible("원본 3/3개 선택 · 1개 확인 필요")
+            visible("파일 만들기")
+            save("tc04-03-originals")
+            open("원본 제외", "원본 2/3개 포함 · 1개 제외")
+            save("tc04-04-excluded")
+            fixedAction("파일 만들기", "선택한 원본을 제외할까요?")
+            save("tc04-05-exclusion-confirm")
+            device.pressBack()
+            visible("원본 확인")
+            assertTrue(runBlocking { database.backupDao().allBookingAttachments().size == 3 })
+        }
+        val withPhoto = trip.copy(moments = trip.moments.map {
+            if (it.caption == "서우봉 해안 산책로") it.copy(photoUri = captureUri("jeju-03-map").toString()) else it
+        })
+        stage("17T10:00", withPhoto) {
+            open(title, "여행 요약")
+            open("경비·정산 열기", "KRW 200,000", true)
+            open("동행자 정산 보기", "현지 → 민재", true)
+            fixedAction("검토 완료로 표시", "정산 요약 보기")
+            visible("검토 완료 취소")
+            open("정산 요약 보기", "정산 요약")
+            visible("공유")
+            visible("복사")
+            assertTrue(device.hasObject(By.textContains("50,000원")))
+            assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")))
+            save("tc04-06-share")
+            open("닫기", "동행자 정산")
+            open("보관함 열기", "여행 준비", true)
+            open("여행 기록 열기", "방문·사진 기록", true)
+            open("기록 관리: 서우봉 해안 산책로", "메모 수정", true)
+            visible("사진 바꾸기")
+            visible("사진 연결 해제")
+            visible("기록 삭제")
+            save("tc04-07-moment-actions")
+            open("메모 수정", "기록 메모 수정")
+            save("tc04-08-memo")
+        }
+        stage("15T09:00", trip) {
+            attachCapture("jeju-03-map", "제주 여행 지도.png")
+            attachCapture("jeju-02-schedule", "둘째 날 일정.png")
+            open(title, "여행 요약")
+            open("보관함 열기", "여행 준비", true)
+            open("예약 열기", "예약 2건", true)
+            fixedAction("첨부 확인", "예약 첨부 확인")
+            visible("접근 가능 2개 · 확인 필요 0개")
+            assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")))
+            save("tc04-09-check-files")
+            open("닫기", "예약 2건")
+            fixedAction("예약 추가", "예약 정보")
+            reveal("PDF·이미지 첨부")
+            save("tc04-10-add-file")
+        }
+        stage("15T09:00", trip) {
+            open(title, "여행 요약")
+            open("일정·지도 열기", "여행 일정", true)
+            open("5/15 토", "동문시장 아침 산책")
+            open("지도 보기", "장소 2 · 지도 핀 2", true)
+            reveal("동문시장 → 함덕해수욕장")
+            assertFalse(device.hasObject(By.text("차량")) || device.hasObject(By.text("경로 조회")))
+            save("tc04-11-legs")
         }
     }
 
