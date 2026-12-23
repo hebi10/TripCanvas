@@ -1,0 +1,195 @@
+package com.hebi.tripcanvas.qa
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.hebi.tripcanvas.MainActivity
+import com.hebi.tripcanvas.TripApp
+import com.hebi.tripcanvas.data.local.*
+import com.hebi.tripcanvas.screens.LocalTripClock
+import java.io.File
+import java.time.Clock
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+
+/** One itinerary at three local times. Only the data and UI clock come from the test.
+ * The Android system clock, window, production routes and Room queries stay intact. */
+internal class JejuJourneyCapture(
+    private val context: Context,
+    private val database: TripDatabase,
+    private val device: UiDevice
+) {
+    private val navigator = QaUiNavigator(device)
+    private val zone = ZoneId.of("Asia/Seoul")
+    private val folder = File(context.getExternalFilesDir(null), "qa")
+    private val title = "제주 주말 여행"
+    private val id = "jeju"
+    private fun local(value: String) = LocalDateTime.parse("2027-05-$value").atZone(zone).toInstant()
+
+    private fun visible(text: String) {
+        assertTrue("Missing $text", device.wait(Until.hasObject(By.text(text)), 12000))
+    }
+
+    private fun open(label: String, marker: String, description: Boolean = false) {
+        navigator.clickVisible(if (description) By.desc(label) else By.text(label), label)
+        visible(marker)
+    }
+
+    private fun save(name: String) {
+        device.waitForIdle()
+        SystemClock.sleep(400)
+        assertTrue(folder.isDirectory || folder.mkdirs())
+        assertTrue("Screenshot $name", device.takeScreenshot(File(folder, "$name.png")))
+    }
+
+    private fun stage(whenLocal: String, data: TripBackupSnapshot, actions: () -> Unit) {
+        runBlocking { database.backupDao().replaceAll(data) }
+        val clock = Clock.fixed(local(whenLocal), zone)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalTripClock provides clock) {
+                        TripApp(onThemeResolved = {})
+                    }
+                }
+            }
+            visible(title)
+            actions()
+        }
+    }
+
+    fun capture() {
+        val data = journey()
+        stage("07T10:00", data.copy(expenses = data.expenses.take(1), shares = data.shares.take(2))) {
+            visible("출발 7일 전")
+            save("review-01-home")
+            open(title, "준비물 확인")
+            visible("예약 자료")
+            save("jeju-01-summary")
+            open("준비물 확인", "준비 완료 2 / 4")
+            visible("휴대폰 충전기")
+            save("review-05-checklist")
+            device.pressBack()
+            visible("여행 요약")
+            open("일정·지도 열기", "여행 일정", true)
+            open("5/15 토", "동문시장 아침 산책")
+            visible("함덕 해변에서 쉬기")
+            save("jeju-02-schedule")
+            open("지도 보기", "여행 지도", true)
+            open("전체", "장소 4 · 지도 핀 4")
+            // MapLibre finishes tile rendering outside the Compose idle loop.
+            SystemClock.sleep(4500)
+            save("jeju-03-map")
+            open("보관함 열기", "여행 준비", true)
+            open("예약 열기", "함덕 바다 숙소", true)
+            visible("예약 2건")
+            assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")) ||
+                device.hasObject(By.descContains("PRIVATE-JEJU")))
+            save("jeju-04-bookings")
+        }
+        val visits = data.itineraries.mapIndexed { i, row ->
+            val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
+            VisitRecordEntity("visit-$i", id, row.id, row.title, time, row.note, time)
+        }
+        stage("15T08:45", data.copy(visits = visits.take(2))) {
+            open(title, "오늘의 여행")
+            open("오늘의 여행", "오늘의 일정")
+            visible("Day 2 / 3")
+            visible("동문시장 아침 산책")
+            visible("빠른 지출 등록")
+            save("jeju-05-live")
+        }
+        val completed = data.copy(
+            visits = visits,
+            moments = visits.slice(2..3).map { visit ->
+                TravelMomentEntity("memo-${visit.id}", id, visit.id, null, visit.note, visit.visitAtUtcMillis)
+            }
+        )
+        stage("17T10:00", completed) {
+            open(title, "여행 요약")
+            open("경비·정산 열기", "KRW 200,000", true)
+            visible("KRW 100,000 남음")
+            visible("+ 지출 추가")
+            save("jeju-06-expenses")
+            open("동행자 정산 보기", "현지 → 민재", true)
+            visible("KRW 50,000")
+            visible("검토 완료로 표시")
+            save("jeju-07-settlement")
+            open("보관함 열기", "여행 준비", true)
+            open("리포트 열기", "여행 결과 요약", true)
+            visible("실제 방문: 5건")
+            visible("사진·메모 기록: 2건")
+            save("jeju-08-report")
+        }
+        val usd = data.expenses.last().copy(currencyCode = "USD", amountDecimal = "12.50")
+        stage("17T10:00", completed.copy(
+            expenses = data.expenses.dropLast(1) + usd,
+            shares = data.shares.filterNot { it.expenseId == usd.id }
+        )) {
+            open(title, "여행 요약")
+            open("경비·정산 열기", "USD 12.50 · 1건 합계 제외 · 환율 입력", true)
+            save("review-07-pending")
+            val button = requireNotNull(device.findObject(By.text("+ 지출 추가"))).visibleBounds
+            for (label in listOf("USD 12.50", "KRW 30,000")) {
+                val bounds = requireNotNull(device.findObject(By.text(label))) { "Missing expense $label" }.visibleBounds
+                assertTrue("Expense $label hidden by add action", bounds.height() > 0 && bounds.bottom <= button.top)
+            }
+        }
+    }
+
+    private fun journey(): TripBackupSnapshot {
+        fun place(key: String, name: String, area: String, lat: Double, lng: Double) =
+            PlaceEntity(key, id, name, area, "", lat, lng, 1L, 1L)
+        fun plan(order: Int, day: Int, name: String, start: String, end: String, key: String, note: String) =
+            ItineraryItemEntity("stop-$order", id, "2027-05-$day", name, start, end, key, note,
+                order == 2, true, order, 1L, 1L)
+        fun spend(key: String, amount: Int, date: String, category: String, place: String, payer: String) =
+            ExpenseEntity(key, id, amount.toString(), "KRW", "2027-05-${date}:00", category,
+                "", place, 1L, 1L, payer)
+        val costs = listOf(
+            spend("stay", 120000, "14T16:00", "LODGING", "hotel", "min"),
+            spend("ride", 40000, "14T10:15", "TRANSPORT", "airport", "hyun"),
+            spend("meal", 30000, "15T10:00", "FOOD", "market", "min"),
+            spend("ticket", 10000, "15T14:10", "SIGHTSEEING", "beach", "hyun")
+        )
+        return TripBackupSnapshot(
+            trips = listOf(TripEntity(id, title, "2027-05-14", "2027-05-16", "대한민국", "제주",
+                zone.id, "KRW", "2박 3일 여행", "동문시장에서 함덕 해변까지", 1L, 1L)),
+            places = listOf(
+                place("airport", "제주국제공항", "제주시 공항로", 33.5104, 126.4914),
+                place("hotel", "함덕 바다 숙소", "제주시 조천읍", 33.5371, 126.6571),
+                place("market", "동문시장", "제주시 관덕로", 33.5128, 126.5284),
+                place("beach", "함덕해수욕장", "제주시 조천읍", 33.5434, 126.6693)
+            ),
+            itineraries = listOf(
+                plan(0, 14, "제주 도착", "10:00", "10:30", "airport", "렌터카 찾기"),
+                plan(1, 14, "숙소 체크인", "16:00", "16:30", "hotel", "바다가 보이는 방"),
+                plan(2, 15, "동문시장 아침 산책", "09:30", "11:00", "market", "고기국수와 귤 한 봉지"),
+                plan(3, 15, "함덕 해변에서 쉬기", "14:00", "16:00", "beach", "서우봉 해안 산책로"),
+                plan(4, 16, "집으로 출발", "15:30", "16:30", "airport", "렌터카 반납")
+            ),
+            budgets = listOf(TripBudgetEntity(id, "300000", "KRW", 1L)),
+            checklist = listOf("신분증", "선크림", "휴대폰 충전기", "여벌 옷").mapIndexed { i, item ->
+                ChecklistItemEntity("pack-$i", id, item, i < 2, i, 1L, 1L)
+            },
+            participants = listOf(TripParticipantEntity("min", id, "민재", 1L, 1L),
+                TripParticipantEntity("hyun", id, "현지", 2L, 2L)),
+            expenses = costs,
+            shares = costs.flatMap { cost ->
+                listOf("min", "hyun").map { ExpenseShareEntity(cost.id, it, cost.amountDecimal.toLong() / 2, "KRW") }
+            },
+            bookings = listOf(
+                BookingEntity("flight", id, "FLIGHT", "김포 → 제주 항공권", "2027-05-14T08:50", "PRIVATE-JEJU-1", "", 1L, 1L),
+                BookingEntity("lodge", id, "LODGING", "함덕 바다 숙소", "2027-05-14T16:00", "PRIVATE-JEJU-2", "", 1L, 1L)
+            )
+        )
+    }
+}

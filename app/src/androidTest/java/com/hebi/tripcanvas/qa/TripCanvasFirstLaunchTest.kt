@@ -77,8 +77,8 @@ class TripCanvasFirstLaunchTest {
                 field.setText(tripTitle)
                 awaitVisible(By.text(tripTitle), "entered trip title")
                 awaitVisible(By.text("여행 만들기"), "create submit")
-                navigator.clickVisible(By.text("여행 만들기"), "여행 만들기", "여행 한눈에")
-                awaitVisible(By.text("여행 한눈에"), "new workspace")
+                navigator.clickVisible(By.text("여행 만들기"), "여행 만들기", "여행 요약")
+                awaitVisible(By.text("여행 요약"), "new workspace")
                 val trips = runBlocking { database.backupDao().snapshot().trips }
                 assertEquals(1, trips.size)
                 assertEquals(tripTitle, trips.single().title)
