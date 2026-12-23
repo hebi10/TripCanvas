@@ -57,6 +57,20 @@ internal class JejuJourneyCapture(
         visible(marker)
     }
 
+    // Fixed app bars can sit entirely inside the scroll navigator's edge margins
+    // on a tablet. Tap the visible app control itself and verify its destination.
+    private fun fixedAction(label: String, marker: String, description: Boolean = false) {
+        val selector = if (description) By.desc(label) else By.text(label)
+        val node = device.wait(Until.findObject(selector.pkg(context.packageName)), 8000)
+            ?: throw AssertionError("Missing app action: $label")
+        val control = generateSequence(node) { it.parent }.take(12).firstOrNull { it.isClickable }
+            ?: throw AssertionError("No button for $label")
+        assertTrue("Unavailable action $label", control.isEnabled && !control.visibleBounds.isEmpty)
+        control.click()
+        device.waitForIdle()
+        visible(marker)
+    }
+
     private fun save(name: String) {
         device.waitForIdle()
         SystemClock.sleep(400)
@@ -244,7 +258,7 @@ internal class JejuJourneyCapture(
                     "missing-flight", "flight", missing.toString(), "항공권.pdf", "application/pdf", 2L
                 ))
             }
-            open("설정", "설정", true)
+            fixedAction("설정", "화면 모드", true)
             open("로컬 백업·복원", "백업·복원")
             visible("여행 한 건 옮기기")
             save("tc04-01-backup")
@@ -256,7 +270,7 @@ internal class JejuJourneyCapture(
             save("tc04-03-originals")
             open("원본 제외", "원본 2/3개 포함 · 1개 제외")
             save("tc04-04-excluded")
-            open("파일 만들기", "선택한 원본을 제외할까요?")
+            fixedAction("파일 만들기", "선택한 원본을 제외할까요?")
             save("tc04-05-exclusion-confirm")
             device.pressBack()
             visible("원본 확인")
@@ -266,7 +280,7 @@ internal class JejuJourneyCapture(
             open(title, "여행 요약")
             open("경비·정산 열기", "KRW 200,000", true)
             open("동행자 정산 보기", "현지 → 민재", true)
-            navigator.clickVisible(By.text("검토 완료로 표시"), "검토 완료로 표시")
+            fixedAction("검토 완료로 표시", "검토 완료")
             reveal("정산 요약 보기")
             open("정산 요약 보기", "정산 요약")
             visible("공유")
@@ -289,12 +303,12 @@ internal class JejuJourneyCapture(
             open(title, "여행 요약")
             open("보관함 열기", "여행 준비", true)
             open("예약 열기", "예약 2건", true)
-            open("첨부 확인", "예약 첨부 확인")
+            fixedAction("첨부 확인", "예약 첨부 확인")
             visible("접근 가능 2개 · 확인 필요 0개")
             assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")))
             save("tc04-09-check-files")
             open("닫기", "예약 2건")
-            open("예약 추가", "예약 정보")
+            fixedAction("예약 추가", "예약 정보")
             reveal("PDF·이미지 첨부")
             save("tc04-10-add-file")
         }
