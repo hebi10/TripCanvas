@@ -1136,13 +1136,13 @@ class TripCanvas2CScreenshotTest {
             enterVisibleText("방문 메모 (선택)", visitNote)
             awaitText("공항 도착")
             capture("j01-live-note-light")
-            click("방문 완료")
+            navigator.clickVisible(By.text("방문 완료"), "방문 완료", "방문 시각 수정")
             awaitText("방문 완료 1 / 1")
             val visit = runBlocking { database.backupDao().snapshot().visits.single() }
             assertEquals("qa-schedule", visit.itineraryItemId)
             assertEquals(visitNote, visit.note)
             assertTrue("완료된 방문을 다시 입력하는 폼이 나타나면 안 됩니다.",
-                !device.hasObject(By.text("방문 메모 (선택)")))
+                device.wait(Until.gone(By.text("방문 메모 (선택)")), 5000))
             capture("25-p3-live-after-checkin")
             navigator.clickVisible(By.text("빠른 지출 등록"), "빠른 지출 등록", "지출 정보")
             awaitText("금액 *")
@@ -1189,7 +1189,7 @@ class TripCanvas2CScreenshotTest {
             device.pressBack()
             click("보관함 열기")
             awaitText("여행 준비")
-            navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 리포트")
+            navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 요약")
             awaitText("여행 기간: 1일")
             awaitText("실제 방문: 1건")
             awaitText("사진·메모 기록: 1건")
@@ -1488,7 +1488,7 @@ class TripCanvas2CScreenshotTest {
                 }
                 device.pressBack()
                 awaitText("여행 준비")
-                navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 리포트")
+                navigator.clickVisible(By.desc("리포트 열기"), "리포트 열기", "여행 요약")
                 awaitText("대표 기록 사진")
                 awaitText("여행 기록 사진", By.desc("여행 기록 사진"))
                 capture("s22-report-photo-preview")
