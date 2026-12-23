@@ -76,7 +76,13 @@ internal class JejuJourneyCapture(
                 }
             }
             visible(title)
-            actions()
+            try {
+                actions()
+            } catch (failure: AssertionError) {
+                save("jeju-failure")
+                device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
+                throw failure
+            }
         }
     }
 
@@ -210,6 +216,96 @@ internal class JejuJourneyCapture(
             visible("USD 12.50 · 1건 합계 제외 · 환율 입력")
             visible("+ 지출 추가")
             save("compare-07-expenses")
+        }
+        captureImprovements(completed)
+    }
+
+    private fun reveal(label: String) {
+        val target = By.text(label)
+        repeat(10) {
+            if (device.wait(Until.hasObject(target), 900)) return
+            navigator.scroll(true)
+        }
+        visible(label)
+    }
+
+    private fun captureImprovements(trip: TripBackupSnapshot) {
+        // Travel files are tested with two readable documents and a third reference
+        // whose source is missing. Nothing in this exercise reaches a sharing app.
+        val secondTrip = trip.trips.single().copy(id = "busan", title = "부산 바다 여행", city = "부산",
+            startDate = "2027-07-03", endDate = "2027-07-04")
+        stage("17T10:00", trip.copy(trips = trip.trips + secondTrip)) {
+            attachCapture("jeju-03-map", "제주 여행 지도.png")
+            attachCapture("jeju-02-schedule", "둘째 날 일정.png")
+            val missing = FileProvider.getUriForFile(context, context.packageName + ".restoredmedia",
+                File(context.filesDir, "restored_media/missing-flight.pdf"))
+            runBlocking {
+                database.bookingDao().addAttachment(BookingAttachmentEntity(
+                    "missing-flight", "flight", missing.toString(), "항공권.pdf", "application/pdf", 2L
+                ))
+            }
+            open("설정", "설정", true)
+            open("로컬 백업·복원", "백업·복원")
+            visible("여행 한 건 옮기기")
+            save("tc04-01-backup")
+            open("여행 한 건 옮기기", "파일로 만들 여행")
+            visible(secondTrip.title)
+            save("tc04-02-trips")
+            open(title, "원본 확인")
+            visible("파일 만들기")
+            save("tc04-03-originals")
+            open("원본 제외", "원본 2/3개 포함 · 1개 제외")
+            save("tc04-04-excluded")
+            open("파일 만들기", "선택한 원본을 제외할까요?")
+            save("tc04-05-exclusion-confirm")
+            device.pressBack()
+            visible("원본 확인")
+            assertTrue(runBlocking { database.backupDao().allBookingAttachments().size == 3 })
+        }
+        stage("17T10:00", trip) {
+            open(title, "여행 요약")
+            open("경비·정산 열기", "KRW 200,000", true)
+            open("동행자 정산 보기", "현지 → 민재", true)
+            navigator.clickVisible(By.text("검토 완료로 표시"), "검토 완료로 표시")
+            reveal("정산 요약 보기")
+            open("정산 요약 보기", "정산 요약")
+            visible("공유")
+            visible("복사")
+            assertTrue(device.hasObject(By.textContains("50,000원")))
+            assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")))
+            save("tc04-06-share")
+            open("닫기", "동행자 정산")
+            open("보관함 열기", "여행 준비", true)
+            open("여행 기록 열기", "방문·사진 기록", true)
+            open("기록 관리: 서우봉 해안 산책로", "메모 수정", true)
+            visible("기록 삭제")
+            save("tc04-07-moment-actions")
+            open("메모 수정", "기록 메모 수정")
+            save("tc04-08-memo")
+        }
+        stage("15T09:00", trip) {
+            attachCapture("jeju-03-map", "제주 여행 지도.png")
+            attachCapture("jeju-02-schedule", "둘째 날 일정.png")
+            open(title, "여행 요약")
+            open("보관함 열기", "여행 준비", true)
+            open("예약 열기", "예약 2건", true)
+            open("첨부 확인", "예약 첨부 확인")
+            visible("접근 가능 2개 · 확인 필요 0개")
+            assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")))
+            save("tc04-09-check-files")
+            open("닫기", "예약 2건")
+            open("예약 추가", "예약 정보")
+            reveal("PDF·이미지 첨부")
+            save("tc04-10-add-file")
+        }
+        stage("15T09:00", trip) {
+            open(title, "여행 요약")
+            open("일정·지도 열기", "여행 일정", true)
+            open("5/15 토", "동문시장 아침 산책")
+            open("지도 보기", "장소 2 · 지도 핀 2", true)
+            reveal("동문시장 → 함덕해수욕장")
+            assertFalse(device.hasObject(By.text("차량")) || device.hasObject(By.text("경로 조회")))
+            save("tc04-11-legs")
         }
     }
 
