@@ -30,6 +30,17 @@ interface TravelJournalDao {
     @Query("UPDATE travel_moments SET photoUri = :photoUri WHERE tripId = :tripId AND id = :momentId")
     suspend fun replaceMomentPhoto(tripId: String, momentId: String, photoUri: String): Int
 
+    @Query("""UPDATE travel_moments SET caption = :caption, photoUri = :photo
+        WHERE tripId = :tripId AND id = :id AND caption = :previousCaption AND photoUri IS :previousPhoto""")
+    suspend fun editMoment(
+        tripId: String, id: String, previousCaption: String, previousPhoto: String?,
+        caption: String, photo: String?
+    ): Int
+
+    @Query("""DELETE FROM travel_moments
+        WHERE tripId = :tripId AND id = :id AND caption = :previousCaption AND photoUri IS :previousPhoto""")
+    suspend fun deleteMoment(tripId: String, id: String, previousCaption: String, previousPhoto: String?): Int
+
     @Query("UPDATE visit_records SET visitAtUtcMillis = :visitAtUtcMillis WHERE tripId = :tripId AND id = :visitId")
     suspend fun updateVisitTime(tripId: String, visitId: String, visitAtUtcMillis: Long): Int
 
