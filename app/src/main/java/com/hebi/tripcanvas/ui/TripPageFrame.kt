@@ -1,5 +1,6 @@
 package com.hebi.tripcanvas.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
@@ -23,8 +25,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -45,9 +53,16 @@ fun TripPageFrame(
     contentSpacing: Dp = TripSpacing.lg,
     compactHeader: Boolean = false,
     viewSwitcher: (@Composable () -> Unit)? = null,
+    tripName: String? = null,
+    floatingAction: (@Composable () -> Unit)? = null,
+    contentScrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = TripDesign.palette
+    val density = LocalDensity.current
+    val floatButton = floatingAction != null && density.fontScale < 1.6f &&
+        WindowInsets.ime.getBottom(density) == 0
+    var buttonHeight by remember { mutableIntStateOf(0) }
     Surface(modifier = Modifier.fillMaxSize(), color = palette.background) {
         TripAdaptiveContainer(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -78,14 +93,25 @@ fun TripPageFrame(
                             )
                         }
                     }
-                    Text(
-                        text = title,
-                        style = if (compactHeader) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                        color = palette.textPrimary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = if (compactHeader || tripName != null) MaterialTheme.typography.titleLarge
+                                else MaterialTheme.typography.headlineSmall,
+                            color = palette.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!tripName.isNullOrBlank()) {
+                            Text(
+                                text = tripName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     trailingActions()
                 }
                 if (viewSwitcher != null) {
@@ -104,10 +130,13 @@ fun TripPageFrame(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(contentScrollState)
                             .padding(
-                                horizontal = horizontalGutter,
-                                vertical = contentSpacing
+                                start = horizontalGutter, end = horizontalGutter,
+                                top = contentSpacing,
+                                bottom = if (floatButton) {
+                                    with(density) { buttonHeight.toDp() } + TripSpacing.sm + TripSpacing.xs
+                                } else contentSpacing
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -119,6 +148,23 @@ fun TripPageFrame(
                             content = content
                         )
                     }
+                    if (floatButton && floatingAction != null) {
+                        Box(
+                            Modifier.align(Alignment.BottomCenter)
+                                .padding(start = horizontalGutter, end = horizontalGutter, bottom = TripSpacing.sm)
+                                .widthIn(max = TripSizes.maximumContentWidth).fillMaxWidth()
+                                .onSizeChanged { buttonHeight = it.height },
+                            contentAlignment = Alignment.CenterEnd
+                        ) { floatingAction() }
+                    }
+                }
+                if (floatingAction != null && !floatButton) {
+                    Box(
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .padding(horizontal = horizontalGutter, vertical = TripSpacing.xs)
+                            .widthIn(max = TripSizes.maximumContentWidth).fillMaxWidth(),
+                        propagateMinConstraints = true
+                    ) { floatingAction() }
                 }
                 if (bottomAction != null) {
                     Column(

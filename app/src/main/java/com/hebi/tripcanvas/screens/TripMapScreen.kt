@@ -3,13 +3,17 @@ package com.hebi.tripcanvas.screens
 import android.os.Bundle
 import android.graphics.Color
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,9 +26,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -33,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -44,7 +54,6 @@ import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
 import com.hebi.tripcanvas.data.local.PlaceEntity
-import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripStatusTone
 import java.time.LocalDate
@@ -57,11 +66,13 @@ import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.responsive.TripAdaptiveContainer
 import com.hebi.tripcanvas.designsystem.responsive.TripWindowWidth
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
+import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -81,6 +92,8 @@ import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
 private data class PlacePin(val place: PlaceEntity, val label: String)
+
+internal fun PlaceEntity.hasMapCoordinates(): Boolean = latitude != null && longitude != null
 
 private enum class InitialMapRender { Loading, Delayed, Failed, Ready }
 
@@ -140,9 +153,9 @@ fun TripMapScreen(
     val selectedPlaces = dateItems.mapNotNull { it.placeId }.toSet()
     val visiblePlaces = if (selectedDate == "all") savedPlaces
         else savedPlaces.filter { it.id in selectedPlaces }
-    val pins = visiblePlaces.filter {
-        it.latitude != null && it.longitude != null
-    }.map { place ->
+    // Pin availability is independent of network or background tile rendering.
+    val (located, unlocated) = visiblePlaces.partition(PlaceEntity::hasMapCoordinates)
+    val pins = located.map { place ->
         val linked = dateItems.filter { it.placeId == place.id }
         val label = when {
             linked.any { it.confirmed } -> "확정"
@@ -169,6 +182,7 @@ fun TripMapScreen(
     ) { mutableStateOf<Dp?>(null) }
     TripPageFrame(
         title = "여행 지도", onBack = onBack, contentSpacing = TripSpacing.sm,
+        tripName = current?.title,
         trailingActions = { TextButton(onClick = onManagePlaces) { Text("저장 장소") } },
         viewSwitcher = if (onTimeline == null) null else {
             {
@@ -192,39 +206,53 @@ fun TripMapScreen(
                 dateError = null
                 onDateChanged(date)
             }
-            val dates = visibleScheduleDates(start, end, pivot).map { it.toString() }
-            TripSectionHeading(
-                title = current.title,
-                supportingText = "저장한 장소 · 날짜별 일정"
+            ScheduleDateChips(
+                dates = visibleScheduleDates(start, end, pivot),
+                selectedDate = selectedDate,
+                includeAll = true,
+                onSelect = ::selectDate
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-            ) {
-                TripChoiceChip("전체", selectedDate == "all", onClick = { selectDate("all") })
-                dates.forEach { date ->
-                    TripChoiceChip(
-                        label = date,
-                        selected = selectedDate == date,
-                        onClick = { selectDate(date) }
-                    )
-                }
-            }
             if (scheduleUsesDatePicker(start, end)) {
                 TripDateField(
                     label = "다른 날짜 선택", date = pivot.toString(), error = dateError,
                     onDateSelected = { date ->
                         if (LocalDate.parse(date) in start..end) selectDate(date)
-                        else dateError = "여행 기간 $start ~ $end 안에서 날짜를 선택해 주세요."
+                        else dateError = "여행 기간 ${tripDateRange(current.startDate, current.endDate)} " +
+                            "안에서 날짜를 선택해 주세요."
                     }
                 )
             }
-            Text(
-                "선택 날짜 " + (if (selectedDate == "all") "전체" else selectedDate) +
-                    " · 장소 ${visiblePlaces.size}개 · 지도 핀 ${pins.size}개",
-                style = MaterialTheme.typography.labelMedium,
-                color = p.textSecondary
-            )
+            val scope = rememberCoroutineScope()
+            val missingCard = remember { BringIntoViewRequester() }
+            val missingFocus = remember { FocusRequester() }
+            val firstMissingId = unlocated.firstOrNull()?.id
+            val firstMissingModifier = Modifier.bringIntoViewRequester(missingCard).focusRequester(missingFocus)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xxs),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+            ) {
+                Text(
+                    "장소 ${visiblePlaces.size} · 지도 핀 ${pins.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = p.textSecondary,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+                if (firstMissingId != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("·", color = p.textSecondary)
+                        TextButton(
+                            onClick = {
+                                missingFocus.requestFocus()
+                                scope.launch { missingCard.bringIntoView() }
+                            },
+                            modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)
+                                .semantics { onClick(label = "첫 위치 미지정 장소로 이동", action = null) }
+                        ) {
+                            Text("위치 미지정 ${unlocated.size}곳", color = p.primaryAction)
+                        }
+                    }
+                }
+            }
             TripAdaptiveContainer(
                 modifier = Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
                     // Measure below the wrapped date chips once. Scrolling must not resize the map.
@@ -265,6 +293,8 @@ fun TripMapScreen(
                         TripRouteComparisonPanel(selectedDate = selectedDate, schedules = schedules, savedPlaces = savedPlaces)
                         TripMapPlacesPane(
                             visiblePlaces = visiblePlaces,
+                            firstMissingId = firstMissingId,
+                            firstMissingModifier = firstMissingModifier,
                             dateItems = dateItems,
                             selectedId = selectedId,
                             onFocusPlace = { focusPlace(it) },
@@ -312,6 +342,8 @@ fun TripMapScreen(
                                 }
                                 TripMapPlacesPane(
                                     visiblePlaces = visiblePlaces,
+                                    firstMissingId = firstMissingId,
+                                    firstMissingModifier = firstMissingModifier,
                                     dateItems = dateItems,
                                     selectedId = selectedId,
                                     onFocusPlace = { focusPlace(it) },
@@ -386,6 +418,8 @@ private fun TripMapSelectedPlace(
 @Composable
 private fun TripMapPlacesPane(
     visiblePlaces: List<PlaceEntity>,
+    firstMissingId: String?,
+    firstMissingModifier: Modifier,
     dateItems: List<ItineraryItemEntity>,
     selectedId: String,
     onFocusPlace: (String) -> Unit,
@@ -393,6 +427,7 @@ private fun TripMapPlacesPane(
     onSchedule: (String) -> Unit
 ) {
     val p = TripDesign.palette
+    var missingFocused by remember(firstMissingId) { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
@@ -409,13 +444,15 @@ private fun TripMapPlacesPane(
         }
         visiblePlaces.forEach { place ->
             val linked = dateItems.filter { it.placeId == place.id }
+            val firstMissing = firstMissingId == place.id
+            val highlighted = selectedId == place.id || (firstMissing && missingFocused)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = (if (firstMissing) firstMissingModifier else Modifier).fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 color = p.surface,
                 border = BorderStroke(
-                    if (selectedId == place.id) 2.dp else 1.dp,
-                    if (selectedId == place.id) p.primaryAction else p.outline
+                    if (highlighted) 2.dp else 1.dp,
+                    if (highlighted) p.primaryAction else p.outline
                 ),
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
@@ -430,14 +467,17 @@ private fun TripMapPlacesPane(
                     Text(
                         place.name,
                         style = MaterialTheme.typography.titleMedium,
-                        color = p.textPrimary
+                        color = p.textPrimary,
+                        modifier = if (firstMissing) {
+                            Modifier.onFocusChanged { missingFocused = it.isFocused }.focusable()
+                        } else Modifier
                     )
                     Text(
                         place.address.ifBlank { "주소 미등록" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = p.textSecondary
                     )
-                    if (place.latitude == null || place.longitude == null) {
+                    if (!place.hasMapCoordinates()) {
                         Text(
                             "좌표 없음 · 지도 핀 제외",
                             style = MaterialTheme.typography.bodySmall,

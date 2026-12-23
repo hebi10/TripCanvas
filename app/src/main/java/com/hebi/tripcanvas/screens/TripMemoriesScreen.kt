@@ -177,7 +177,8 @@ fun TripMemoriesScreen(
             val (zone, visits, moments) = snapshot
             val photoCount = moments.count { it.photoUri != null }
             val visitById = remember(visits) { visits.associateBy { it.id } }
-            TripSectionHeading(title = "방문 기록", supportingText = "${visits.size}건의 실제 방문 · ${zone.id}")
+            val reference = visits.firstOrNull()?.visitAtUtcMillis?.let(Instant::ofEpochMilli) ?: Instant.now()
+            TripSectionHeading(title = "방문 기록", supportingText = "${visits.size}건의 실제 방문 · ${tripZoneLabel(reference.atZone(zone))}")
             if (visits.isEmpty()) {
                 TripEmptyState("방문 완료한 일정이 없습니다.", "사진이나 메모는 방문과 연결하지 않고도 남길 수 있어요.")
             } else {
@@ -413,7 +414,7 @@ private fun photoExceedsBackupLimit(source: String): Boolean {
 }
 
 internal fun formatMomentTime(timestamp: Long, zone: ZoneId): String =
-    DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm", java.util.Locale.ROOT)
+    DateTimeFormatter.ofPattern("yyyy.MM.dd (E) HH:mm", java.util.Locale.KOREAN)
         .withZone(zone).format(Instant.ofEpochMilli(timestamp))
 
 private sealed interface TravelPhotoPreview {

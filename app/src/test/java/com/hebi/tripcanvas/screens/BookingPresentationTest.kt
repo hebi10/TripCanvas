@@ -1,5 +1,6 @@
 package com.hebi.tripcanvas.screens
 
+import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,6 +20,32 @@ class BookingPresentationTest {
         assertEquals("첨부 없음", bookingAttachmentLabel(0))
         assertEquals("첨부 1개", bookingAttachmentLabel(1))
         assertEquals("첨부 3개", bookingAttachmentLabel(3))
+    }
+
+    @Test fun widthsFollowActualChipMeasurementsAndFormBalancedRows() {
+        val chips = listOf(84, 60, 60, 60, 75, 60)
+        assertEquals(chips, bookingFilterColumnWidths(chips, 439, 8))
+        assertEquals(listOf(104, 104, 104), bookingFilterColumnWidths(chips, 328, 8))
+        val largeText = listOf(105, 80, 80, 80, 103, 80)
+        assertEquals(listOf(140, 140), bookingFilterColumnWidths(largeText, 288, 8))
+        assertEquals(listOf(160, 160), bookingFilterColumnWidths(largeText, 328, 8))
+        assertEquals(6, bookingFilterColumnWidths(largeText, 760, 8).size)
+    }
+
+    @Test fun latestFilesControlOpeningAndAStaleSelectionNeverOpensAnotherFile() {
+        val first = BookingAttachmentEntity("a", "booking", "content://test/a", "a.pdf", "application/pdf", 1)
+        val second = first.copy(id = "b", uriString = "content://test/b", displayName = "b.pdf")
+        assertEquals(BookingFileChoice.Missing, bookingFileChoice(emptyList()))
+        assertEquals(BookingFileChoice.Open(first), bookingFileChoice(listOf(first)))
+        assertEquals(BookingFileChoice.Choose, bookingFileChoice(listOf(first, second)))
+        assertEquals(BookingFileChoice.Open(second), bookingFileChoice(listOf(second, first), second.id))
+        assertEquals(BookingFileChoice.Missing, bookingFileChoice(listOf(first), second.id))
+    }
+
+    @Test fun privateReferencesAreRedactedEvenWhenRepeatedInTitlesOrFileNames() {
+        assertEquals("숙소 •••", bookingListLabel("숙소 ABC123", "ABC123"))
+        assertEquals("숙소_•••.pdf", bookingListLabel("숙소_abc123.pdf", "ABC123"))
+        assertEquals("숙소 예약", bookingListLabel("숙소 예약", ""))
     }
 
     @Test fun bookingPickerKeepsLocalCalendarDateAndValidMinuteRange() {

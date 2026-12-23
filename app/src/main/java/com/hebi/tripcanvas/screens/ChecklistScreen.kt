@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -50,7 +51,6 @@ import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripProgressIndicator
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
-import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
@@ -65,8 +65,15 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-internal fun checklistFocusIndex(removedId: String, previousIndex: Int, visibleIds: List<String>): Int? =
-    if (removedId in visibleIds) null else previousIndex.coerceAtMost(visibleIds.lastIndex)
+internal fun checklistFocusIndex(
+    itemId: String,
+    previousIndex: Int,
+    visibleIds: List<String>,
+    moved: Boolean = false
+): Int? {
+    if (moved) return visibleIds.indexOf(itemId).takeUnless { it == previousIndex }
+    return if (itemId in visibleIds) null else previousIndex.coerceAtMost(visibleIds.lastIndex)
+}
 
 private sealed interface ChecklistState {
     data object Loading : ChecklistState
@@ -136,6 +143,7 @@ fun ChecklistScreen(
 
     TripPageFrame(
         title = "준비물",
+        tripName = trip?.title,
         onBack = onBack,
         contentSpacing = TripSpacing.sm,
         bottomAction = {
@@ -143,10 +151,6 @@ fun ChecklistScreen(
                 enabled = !saving && trip != null && state is ChecklistState.Ready, onClick = { edit(null) })
         }
     ) {
-        TripSectionHeading(
-            title = trip?.title ?: "여행 준비물",
-            supportingText = "체크 상태와 항목 순서는 기기에 저장됩니다."
-        )
         when (val result = state) {
             ChecklistState.Loading -> TripLoadingState("준비물을 불러오는 중")
             ChecklistState.Failed -> TripErrorState(
@@ -185,9 +189,9 @@ fun ChecklistScreen(
                     "completed" -> result.items.filter { it.checked }
                     else -> result.items
                 }
-                // Wait for Room to remove the checked item before moving focus to its successor.
+                // Wait for Room to reflect the move or the filtered item's disappearance.
                 val targetIndex = pendingFocus?.takeUnless { saving }?.let { (id, index) ->
-                    checklistFocusIndex(id, index, filtered.map { it.id })
+                    checklistFocusIndex(id, index, filtered.map { it.id }, moved = filter == "all")
                 }
                 val filters = listOf("all" to "전체", "remaining" to "미완료", "completed" to "완료")
                 FlowRow(
@@ -203,10 +207,26 @@ fun ChecklistScreen(
                         )
                     }
                 }
-                LaunchedEffect(targetIndex) {
-                    if (targetIndex != null) {
+                // The menu popup can still hold window focus while its exit animation finishes.
+                val windowFocused = LocalWindowInfo.current.isWindowFocused
+                LaunchedEffect(targetIndex, windowFocused) {
+                    if (targetIndex != null && windowFocused) {
                         focus.requestFocus()
                         pendingFocus = null
+                    }
+                }
+                if (total >= 2) {
+                    Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxxs)) {
+                        Text(
+                            "전체에서 항목 메뉴로 순서를 바꿀 수 있어요",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = p.textPrimary
+                        )
+                        Text(
+                            "체크 상태와 순서는 이 기기에 저장돼요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textSecondary
+                        )
                     }
                 }
                 if (filtered.isEmpty()) {
@@ -230,7 +250,8 @@ fun ChecklistScreen(
                                         disabled = saving,
                                         canMoveUp = filter == "all" && index > 0,
                                         canMoveDown = filter == "all" && index < filtered.lastIndex,
-                                        focusModifier = if (index == targetIndex) Modifier.focusRequester(focus) else Modifier,
+                                        focus = focus.takeIf { index == targetIndex },
+                                        focusMenu = filter == "all",
                                         onCheckedChange = { checked ->
                                             applyOperation {
                                                 repository.setChecked(tripId, item.id, checked)
@@ -239,7 +260,11 @@ fun ChecklistScreen(
                                         },
                                         onEdit = { edit(item) },
                                         onMove = { offset ->
-                                            applyOperation { repository.move(tripId, item.id, offset) }
+                                            applyOperation {
+                                                if (repository.move(tripId, item.id, offset)) {
+                                                    pendingFocus = item.id to index
+                                                }
+                                            }
                                         },
                                         onDelete = { deleteTarget = item }
                                     )
@@ -332,7 +357,8 @@ private fun ChecklistItemRow(
     disabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
-    focusModifier: Modifier,
+    focus: FocusRequester?,
+    focusMenu: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onMove: (Int) -> Unit,
@@ -340,6 +366,7 @@ private fun ChecklistItemRow(
 ) {
     val p = TripDesign.palette
     var showMenu by remember(item.id) { mutableStateOf(false) }
+    val focusModifier = if (focus != null) Modifier.focusRequester(focus) else Modifier
 
     Row(
         modifier = Modifier
@@ -352,7 +379,7 @@ private fun ChecklistItemRow(
             checked = item.checked,
             onCheckedChange = onCheckedChange,
             enabled = !disabled,
-            modifier = focusModifier
+            modifier = (if (focusMenu) Modifier else focusModifier)
                 .size(TripSizes.minimumTouchTarget)
                 .semantics { contentDescription = "${item.title} 준비 여부" },
             colors = CheckboxDefaults.colors(
@@ -372,7 +399,7 @@ private fun ChecklistItemRow(
             IconButton(
                 onClick = { showMenu = true },
                 enabled = !disabled,
-                modifier = Modifier
+                modifier = (if (focusMenu) focusModifier else Modifier)
                     .size(TripSizes.minimumTouchTarget)
                     .semantics { contentDescription = "${item.title} 준비물 메뉴" }
             ) {

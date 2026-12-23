@@ -1,6 +1,7 @@
 package com.hebi.tripcanvas.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,6 @@ import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
 import com.hebi.tripcanvas.data.local.TripEntity
-import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
@@ -67,7 +67,6 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.scheduleOverlaps
 import com.hebi.tripcanvas.ui.TripPageFrame
-import java.time.Instant
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -125,7 +124,8 @@ fun TripDayScreen(
     }
     val tripState by tripFlow.collectAsState(initial = DayTripState.Loading)
     val trip = (tripState as? DayTripState.Ready)?.trip
-    LaunchedEffect(trip?.startDate, trip?.endDate, trip?.timeZoneId, savedScheduleDate) {
+    val clock = LocalTripClock.current
+    LaunchedEffect(trip?.startDate, trip?.endDate, trip?.timeZoneId, savedScheduleDate, clock) {
         val current = trip ?: return@LaunchedEffect
         val start = LocalDate.parse(current.startDate)
         val end = LocalDate.parse(current.endDate)
@@ -139,7 +139,7 @@ fun TripDayScreen(
         }
         val oldDate = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
         if (oldDate == null || oldDate.isBefore(start) || oldDate.isAfter(end)) {
-            val today = Instant.now().atZone(ZoneId.of(current.timeZoneId)).toLocalDate()
+            val today = clock.instant().atZone(ZoneId.of(current.timeZoneId)).toLocalDate()
             onDateChanged(today.coerceIn(start, end).toString())
         }
     }
@@ -155,8 +155,12 @@ fun TripDayScreen(
     }.collectAsState(initial = emptyList())
     val placeNames = places.associate { it.id to it.name }
 
+    // Restoring a long day into the short loading state would clamp its saved offset to zero.
+    val dayScroll = key(tripId, selectedDate) { rememberScrollState() }
     TripPageFrame(
         title = "여행 일정",
+        tripName = trip?.title,
+        contentScrollState = if (trip != null && state is DayState.Ready) dayScroll else rememberScrollState(),
         onBack = onBack,
         viewSwitcher = {
             TripViewSwitch(
@@ -188,12 +192,11 @@ fun TripDayScreen(
             }
         },
         contentSpacing = TripSpacing.sm,
-        bottomAction = {
+        floatingAction = {
             if (trip != null) TripPrimaryButton(
-                label = "일정 추가",
+                label = "+ 일정 추가",
                 onClick = { onAdd(selectedDate) },
-                enabled = selectedDate.isNotBlank() && !busy,
-                modifier = Modifier.fillMaxWidth()
+                enabled = selectedDate.isNotBlank() && !busy
             )
         }
     ) {
@@ -215,31 +218,18 @@ fun TripDayScreen(
             val start = LocalDate.parse(current.startDate)
             val end = LocalDate.parse(current.endDate)
             val selected = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
-            TripSectionHeading(
-                title = current.title,
-                supportingText = current.startDate + " ~ " + current.endDate +
-                    " · " + current.timeZoneId
-            )
             if (selected != null) {
-                val dates = visibleScheduleDates(start, end, selected)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                ) {
-                    dates.forEach { date ->
-                        TripChoiceChip(
-                            label = "${date.monthValue}/${date.dayOfMonth} " +
-                                date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.KOREAN),
-                            selected = date == selected,
-                            onClick = { if (!busy) onDateChanged(date.toString()) }
-                        )
-                    }
-                }
+                ScheduleDateChips(
+                    dates = visibleScheduleDates(start, end, selected),
+                    selectedDate = selectedDate,
+                    enabled = !busy,
+                    onSelect = onDateChanged
+                )
                 if (scheduleUsesDatePicker(start, end)) TripDateField(
                     label = "다른 날짜 선택",
                     date = selectedDate,
                     error = null,
+                    enabled = !busy,
                     onDateSelected = { chosen ->
                         val date = LocalDate.parse(chosen)
                         if (!date.isBefore(start) && !date.isAfter(end)) {
@@ -249,12 +239,23 @@ fun TripDayScreen(
                         }
                     }
                 )
-                Text(
-                    text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
-                        selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = p.textPrimary
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                ) {
+                    Text(
+                        text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
+                            selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = p.textPrimary
+                    )
+                    Text(
+                        text = tripZoneLabel(current.timeZoneId, selectedDate),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.textSecondary,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
             }
             if (failedAction) {
                 TripErrorState(

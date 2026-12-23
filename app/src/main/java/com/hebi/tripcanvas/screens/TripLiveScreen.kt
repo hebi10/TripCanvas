@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
@@ -62,14 +63,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+internal val LocalTripClock = staticCompositionLocalOf { java.time.Clock.systemUTC() }
+
 @Composable
 internal fun tripClock(zone: ZoneId?): ZonedDateTime? {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val clock by produceState<ZonedDateTime?>(null, zone, lifecycleOwner) {
+    val source = LocalTripClock.current
+    val clock by produceState<ZonedDateTime?>(null, zone, lifecycleOwner, source) {
         if (zone != null) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
-                    val now = ZonedDateTime.now(zone)
+                    val now = source.instant().atZone(zone)
                     value = now
                     val nextMinute = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
                     delay(Duration.between(now, nextMinute).toMillis().coerceAtLeast(1))
@@ -163,12 +167,12 @@ fun TripLiveScreen(
             val end = LocalDate.parse(data.endDate)
             val outsideTrip = day.isBefore(start) || day.isAfter(end)
             Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                TripSectionHeading(title = data.title, supportingText = "여행 현지 날짜 · " + data.timeZoneId)
+                TripSectionHeading(title = data.title, supportingText = tripZoneLabel(now))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
                     verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
                 ) {
-                    Text(today, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                    Text(tripDateLabel(today), style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                     if (!outsideTrip) {
                         val totalDays = ChronoUnit.DAYS.between(start, end) + 1
                         val dayNumber = ChronoUnit.DAYS.between(start, day) + 1
@@ -181,7 +185,7 @@ fun TripLiveScreen(
             if (outsideTrip) {
                 TripEmptyState(
                     title = "오늘은 여행 기간 밖입니다.",
-                    description = data.summaryTiming(now.toInstant()) + "\n" + data.startDate + " ~ " + data.endDate,
+                    description = data.summaryTiming(now.toInstant()) + "\n" + tripDateRange(data.startDate, data.endDate),
                     actionLabel = "일정 보기",
                     onAction = onViewSchedule
                 )
@@ -361,7 +365,7 @@ private fun LiveScheduleCard(
             if (visit != null) {
                 val visitTime = Instant.ofEpochMilli(visit.visitAtUtcMillis).atZone(zone)
                 Text(
-                    "${visitTime.toLocalDate()} · ${visitTime.format(visitClockFormat)}",
+                    "${tripDateLabel(visitTime.toLocalDate().toString())} · ${visitTime.format(visitClockFormat)}",
                     color = p.textSecondary
                 )
                 FlowRow(
@@ -441,7 +445,7 @@ private fun EditVisitTimeDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
             ) {
-                Text("여행 시간대 · ${zone.id}", color = palette.textSecondary)
+                Text("여행 시간대 · ${tripZoneLabel(zone.id, date)}", color = palette.textSecondary)
                 TripTextField(
                     value = date,
                     onValueChange = {
