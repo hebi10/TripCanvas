@@ -46,6 +46,63 @@ interface TripBackupDao {
     @Query("SELECT * FROM travel_moments ORDER BY id")
     suspend fun allMoments(): List<TravelMomentEntity>
 
+    // Scope at the query boundary. An unrelated trip's attachment references
+    // must never reach the transfer preview or its stream checks.
+    @Query("SELECT * FROM trips WHERE id = :tripId ORDER BY id")
+    suspend fun scopedTrip(tripId: String): List<TripEntity>
+
+    @Query("SELECT * FROM places WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedPlace(tripId: String): List<PlaceEntity>
+
+    @Query("SELECT * FROM itinerary_items WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedItineraryItem(tripId: String): List<ItineraryItemEntity>
+
+    @Query("SELECT * FROM expenses WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedExpense(tripId: String): List<ExpenseEntity>
+
+    @Query("SELECT * FROM trip_budgets WHERE tripId = :tripId ORDER BY tripId")
+    suspend fun scopedTripBudget(tripId: String): List<TripBudgetEntity>
+
+    @Query("SELECT * FROM checklist_items WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedChecklistItem(tripId: String): List<ChecklistItemEntity>
+
+    @Query("SELECT * FROM trip_participants WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedTripParticipant(tripId: String): List<TripParticipantEntity>
+
+    @Query("SELECT * FROM expense_shares WHERE expenseId IN (SELECT id FROM expenses WHERE tripId = :tripId) ORDER BY expenseId, participantId")
+    suspend fun scopedExpenseShare(tripId: String): List<ExpenseShareEntity>
+
+    @Query("SELECT * FROM trip_settlements WHERE tripId = :tripId ORDER BY tripId")
+    suspend fun scopedTripSettlement(tripId: String): List<TripSettlementEntity>
+
+    @Query("SELECT * FROM bookings WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedBooking(tripId: String): List<BookingEntity>
+
+    @Query("SELECT * FROM visit_records WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedVisitRecord(tripId: String): List<VisitRecordEntity>
+
+    @Query("SELECT * FROM travel_moments WHERE tripId = :tripId ORDER BY id")
+    suspend fun scopedTravelMoment(tripId: String): List<TravelMomentEntity>
+
+    @Query("SELECT * FROM booking_attachments WHERE bookingId IN (SELECT id FROM bookings WHERE tripId = :tripId) ORDER BY id")
+    suspend fun scopedBookingAttachment(tripId: String): List<BookingAttachmentEntity>
+
+    @Transaction
+    suspend fun tripSnapshot(tripId: String): TripBackupSnapshot = TripBackupSnapshot(
+        trips = scopedTrip(tripId),
+        places = scopedPlace(tripId),
+        itineraries = scopedItineraryItem(tripId),
+        expenses = scopedExpense(tripId),
+        budgets = scopedTripBudget(tripId),
+        checklist = scopedChecklistItem(tripId),
+        participants = scopedTripParticipant(tripId),
+        shares = scopedExpenseShare(tripId),
+        settlements = scopedTripSettlement(tripId),
+        bookings = scopedBooking(tripId),
+        visits = scopedVisitRecord(tripId),
+        moments = scopedTravelMoment(tripId)
+    )
+
     @Query("DELETE FROM expense_shares")
     suspend fun deleteAllShares()
 
@@ -86,6 +143,13 @@ interface TripBackupDao {
     suspend fun replaceAll(snapshot: TripBackupSnapshot) {
         deleteAllShares()
         deleteAllTrips()
+        insertSnapshot(snapshot)
+    }
+
+    // Default ABORT policy is intentional. A conflicting child ID must roll
+    // back the entire addition, never replace an existing trip's row.
+    @Transaction
+    suspend fun insertSnapshot(snapshot: TripBackupSnapshot) {
         insertTrips(snapshot.trips)
         insertPlaces(snapshot.places)
         insertItineraries(snapshot.itineraries)
