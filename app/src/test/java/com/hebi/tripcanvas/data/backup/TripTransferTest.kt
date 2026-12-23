@@ -21,6 +21,16 @@ class TripTransferTest {
         TransferCheck("photo:$index", "사진 $index", "content://fixture/$index", "image/png", size, "fixture")
     }
 
+    @Test fun restoreNeedsRoomInBothTheDeviceAndTheManagedCopyBudget() {
+        val files = 20L * mib
+        val used = 180L * mib
+        requireRestoreCapacity(used, files, files)
+        requireRestoreCapacity(200L * mib, 0L, 1L)
+        assertTrue(runCatching { requireRestoreCapacity(used + 1, files, 500L * mib) }.isFailure)
+        assertTrue(runCatching { requireRestoreCapacity(used, files, files - 1) }.isFailure)
+        assertTrue(runCatching { requireRestoreCapacity(0L, 0L, 0L) }.isFailure)
+    }
+
     @Test fun scopeLimitsApplyToIncludedOriginalsOnly() {
         val large = TransferPlan(base, emptyList(), originals(3, 8L * mib))
         assertTrue(large.select(emptySet()).problem.orEmpty().contains("4.0 MiB"))

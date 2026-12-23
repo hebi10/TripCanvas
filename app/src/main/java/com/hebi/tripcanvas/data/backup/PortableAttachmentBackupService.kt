@@ -29,6 +29,17 @@ data class PortableAttachmentExportResult(val trips: Int, val files: Int, val or
 
 class PortableAttachmentSourceException(message: String) : IOException(message)
 
+private const val MAX_MANAGED_BYTES = 200L * 1024 * 1024
+
+internal fun requireRestoreCapacity(owned: Long, incoming: Long, usable: Long) {
+    require(incoming in 0L..MAX_MANAGED_BYTES && owned in 0L..(MAX_MANAGED_BYTES - incoming)) {
+        "복원한 첨부 저장 공간이 부족합니다. 사용하지 않는 복원 파일을 정리해 주세요."
+    }
+    require(usable > 0L && usable >= incoming) {
+        "기기에 원본을 저장할 공간이 부족합니다. 여유 공간을 확인해 주세요."
+    }
+}
+
 /** Full portable archive creation. The archive never replaces or deletes its source files. */
 class PortableAttachmentBackupService(
     private val context: Context,
@@ -344,10 +355,8 @@ class PortableAttachmentBackupService(
             val authority = context.packageName + ".restoredmedia"
             var committed = false
             try {
-                // Limit copies retained for current data and previous recovery points.
-                require(ownedBytes(root) + approved.originalBytes <= MAX_MANAGED_BYTES) {
-                    "복원한 첨부 저장 공간이 부족합니다. 사용하지 않는 복원 파일을 정리해 주세요."
-                }
+                // Free space can still change during import. Keep rollback on any write failure.
+                requireRestoreCapacity(ownedBytes(root), approved.originalBytes.toLong(), context.filesDir.usableSpace)
                 if (approved.media.isNotEmpty()) {
                     check(media.mkdirs()) { "첨부 복원 저장 공간을 만들 수 없습니다." }
                 }
@@ -435,7 +444,6 @@ class PortableAttachmentBackupService(
 
     private companion object {
         val mediaMutex = Mutex()
-        const val MAX_MANAGED_BYTES = 200L * 1024 * 1024
     }
 
 }
