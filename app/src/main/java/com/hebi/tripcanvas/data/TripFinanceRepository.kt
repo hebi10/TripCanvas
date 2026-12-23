@@ -5,6 +5,7 @@ import com.hebi.tripcanvas.data.local.ExpenseEntity
 import com.hebi.tripcanvas.data.local.ExpenseShareEntity
 import com.hebi.tripcanvas.data.local.TripFinanceDao
 import com.hebi.tripcanvas.data.local.TripParticipantEntity
+import com.hebi.tripcanvas.domain.ExpenseReview
 import com.hebi.tripcanvas.domain.SplitMode
 import com.hebi.tripcanvas.domain.convertedMinor
 import com.hebi.tripcanvas.domain.hasObsoleteFinance
@@ -54,17 +55,19 @@ class TripFinanceRepository(
         expenseId: String,
         rateInput: String,
         rateDateInput: String,
-        expectedBaseCurrency: String? = null
+        expectedBaseCurrency: String? = null,
+        expected: ExpenseReview? = null,
+        adjustments: Map<String, String> = emptyMap()
     ) {
-        val baseCurrency = requireTripCurrency(tripId, expectedBaseCurrency)
-        val expense = requireNotNull(expenses.find(tripId, expenseId))
-        val foreign = expense.currencyCode != baseCurrency
-        val date = rateDateInput.trim().takeIf { foreign }
-        val rate = date?.let { validateExchangeRate(rateInput, it) }
+        val review = expected ?: expenses.readReview(tripId, expenseId)
+        val source = review.expense
+        require(source.id == expenseId && source.tripId == tripId &&
+            review.base == requireTripCurrency(tripId, expectedBaseCurrency))
+        val revised = review.withRate(source, rateInput, rateDateInput)
+        val rows = review.recalculate(revised, adjustments)
         finance.replaceExpenseFinance(
-            expense, baseCurrency, null, baseCurrency, rate, date,
-            if (foreign) "사용자 입력" else null,
-            clock.millis(), emptyList()
+            source, review.base, source.payerParticipantId, review.base, revised.rateToBaseDecimal,
+            revised.rateDate, revised.rateSource, clock.millis(), rows, review.shares, review.participants
         )
     }
 
@@ -76,7 +79,8 @@ class TripFinanceRepository(
         rateDateInput: String,
         mode: SplitMode,
         shareInputs: List<Pair<String, String>>,
-        expectedBaseCurrency: String? = null
+        expectedBaseCurrency: String? = null,
+        expected: ExpenseReview? = null
     ) {
         val baseCurrency = requireTripCurrency(tripId, expectedBaseCurrency)
         val expense = requireNotNull(expenses.find(tripId, expenseId))
@@ -103,6 +107,9 @@ class TripFinanceRepository(
             convertedMinor(context, baseCurrency, rate)
         ) { "환산 결과가 유효하지 않습니다." }
         val saved = finance.getExpenseShares(expenseId)
+        require(expected == null || (expense == expected.expense && saved == expected.shares)) {
+            "지출 또는 분담이 변경되었습니다. 다시 열어 확인해 주세요."
+        }
         val preserved = saved.takeIf {
             expense.baseCurrencyCode == baseCurrency && expense.rateToBaseDecimal == rate && expense.rateDate == date
         }.orEmpty()
@@ -121,7 +128,7 @@ class TripFinanceRepository(
         }
         finance.replaceExpenseFinance(
             expense, baseCurrency, payerParticipantId, baseCurrency, rate, date, context.rateSource,
-            clock.millis(), rows, saved
+            clock.millis(), rows, saved, expected?.participants
         )
     }
 
@@ -158,6 +165,8 @@ class TripFinanceRepository(
 
     suspend fun confirm(tripId: String) =
         finance.confirmCurrentSettlement(tripId, clock.millis())
+
+    suspend fun currentPreview(tripId: String) = finance.currentPreview(tripId)
 
     suspend fun revokeConfirmation(tripId: String) = finance.clearConfirmation(tripId)
 }

@@ -8,6 +8,8 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import com.hebi.tripcanvas.domain.calculateSettlement
+import com.hebi.tripcanvas.domain.SettlementPreview
+import com.hebi.tripcanvas.domain.settlementPreview
 
 @Dao
 interface TripFinanceDao {
@@ -104,7 +106,8 @@ interface TripFinanceDao {
         rateSource: String?,
         now: Long,
         rows: List<ExpenseShareEntity>,
-        expectedShares: List<ExpenseShareEntity>? = null
+        expectedShares: List<ExpenseShareEntity>? = null,
+        expectedParticipants: List<TripParticipantEntity>? = null
     ) {
         val tripId = expectedExpense.tripId
         val expenseId = expectedExpense.id
@@ -113,6 +116,9 @@ interface TripFinanceDao {
         }
         require(getExpense(tripId, expenseId) == expectedExpense) {
             "지출 내역이 바뀌었습니다. 다시 열어 환율과 분담을 확인해 주세요."
+        }
+        require(expectedParticipants == null || getParticipants(tripId) == expectedParticipants) {
+            "동행자 정보가 변경되었습니다. 다시 확인해 주세요."
         }
         val currentShares = getExpenseShares(expenseId)
         require(expectedShares == null || currentShares == expectedShares) {
@@ -144,6 +150,18 @@ interface TripFinanceDao {
         )
         require(summary.readyToConfirm) { "환산 및 분담을 완료한 뒤 정산을 확인해 주세요." }
         saveConfirmation(TripSettlementEntity(tripId, summary.fingerprint, now))
+    }
+
+    @Query("SELECT * FROM trip_settlements WHERE tripId = :tripId LIMIT 1")
+    suspend fun currentConfirmation(tripId: String): TripSettlementEntity?
+
+    @Transaction
+    suspend fun currentPreview(tripId: String): SettlementPreview? {
+        val trip = getTrip(tripId) ?: return null
+        val summary = calculateSettlement(
+            trip.currencyCode, getParticipants(tripId), getExpenses(tripId), getTripShares(tripId)
+        )
+        return settlementPreview(trip, summary, currentConfirmation(tripId))
     }
 
     @Query("DELETE FROM trip_settlements WHERE tripId = :tripId")

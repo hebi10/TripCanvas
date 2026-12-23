@@ -121,6 +121,14 @@ class TripCanvas3BScreenTest {
                 capture("05a-settlement-member-detail")
                 setReview(db, completed = true)
                 capture("06-settlement-confirmed")
+                click("정산 요약 보기", expectedAfter = "정산 요약")
+                awaitText("복사")
+                awaitText("공유")
+                assertTrue(device.wait(Until.hasObject(By.textContains("B → A  6,600원")), 4000))
+                assertFalse(device.hasObject(By.textContains("QA-PRIVATE-REF")))
+                capture("f11-settlement-share-preview")
+                click("닫기")
+                awaitText("검토 완료 취소")
                 setReview(db, completed = false)
                 awaitText("현지 → 민재")
                 assertFalse(device.hasObject(By.textStartsWith("검토 완료 시각 ")))
@@ -133,19 +141,37 @@ class TripCanvas3BScreenTest {
                 awaitText("민재 · KRW 6,600")
                 awaitText("현지 · KRW 6,600")
                 capture("f01-split-preview-light")
-                val beforeRateReset = runBlocking {
+                val beforeRateEdit = runBlocking {
                     db.backupDao().snapshot().shares.filter { it.expenseId == "qa3b-exp" }.sortedBy { it.participantId }
                 }
-                assertEquals(2, beforeRateReset.size)
-                click("환율만 저장 (기존 분담 초기화)", expectedAfter = "환율만 저장")
-                awaitText("환율만 저장하면 기존 결제자와 분담 내역이 초기화됩니다. 원래 지출 금액과 통화는 유지됩니다.")
-                capture("f02-rate-reset-confirm")
+                assertEquals(2, beforeRateEdit.size)
+                click("환율 변경 및 분담 재계산", expectedAfter = "분담 변경 확인")
+                awaitText("기존 결제자와 분담 방식을 유지합니다.")
+                capture("f02-rate-recalculate-confirm")
                 click("취소")
                 awaitText("분담 합계: KRW 13,200")
-                assertEquals(beforeRateReset, runBlocking {
+                assertEquals(beforeRateEdit, runBlocking {
                     db.backupDao().snapshot().shares.filter { it.expenseId == "qa3b-exp" }.sortedBy { it.participantId }
                 })
-                capture("f03-rate-reset-cancel")
+                capture("f03-rate-recalculate-cancel")
+                awaitText("환율 스냅샷")
+                val rateField = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000))
+                rateField.setText("1400")
+                device.waitForIdle()
+                var keyboardVisible = false
+                scenario.onActivity { activity ->
+                    keyboardVisible = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                }
+                if (keyboardVisible) device.pressBack()
+                awaitText("환산 예정 KRW 14,000")
+                click("환율 변경 및 분담 재계산", expectedAfter = "분담 변경 확인")
+                awaitText("분담 합계가 KRW 800 부족합니다.")
+                capture("f12-rate-adjust-difference")
+                click("분담 조정", expectedAfter = "변경 저장")
+                click("취소")
+                assertEquals(beforeRateEdit, runBlocking { db.financeDao().getExpenseShares("qa3b-exp") })
+                assertEquals("1320", runBlocking { db.expenseDao().find("qa3b", "qa3b-exp")?.rateToBaseDecimal })
                 device.pressBack()
                 awaitText("동행자 정산")
                 device.pressBack()

@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.TripFinanceRepository
@@ -36,6 +37,9 @@ import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.ExpenseCategory
+import com.hebi.tripcanvas.domain.ExpenseReview
+import com.hebi.tripcanvas.domain.amountDifference
+import com.hebi.tripcanvas.domain.recentRates
 import com.hebi.tripcanvas.domain.SplitMode
 import com.hebi.tripcanvas.domain.convertedMinor
 import com.hebi.tripcanvas.domain.displayMinor
@@ -65,6 +69,7 @@ fun ExpenseSplitScreen(
     onParticipants: () -> Unit
 ) {
     val palette = TripDesign.palette
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
         .collectAsState(initial = null)
@@ -79,6 +84,8 @@ fun ExpenseSplitScreen(
     val shares by remember(finance, expenseId) {
         finance.expenseShares(expenseId)
     }.collectAsState(initial = null)
+    val history by remember(expenses, tripId) { expenses.observe(tripId) }
+        .collectAsState(initial = emptyList())
     val baseCurrency = trip?.currencyCode
     var hydratedCurrency by rememberSaveable(expenseId) { mutableStateOf<String?>(null) }
     val hydrated = baseCurrency != null && hydratedCurrency == baseCurrency
@@ -89,7 +96,7 @@ fun ExpenseSplitScreen(
     var mode by rememberSaveable(expenseId) { mutableStateOf(SplitMode.EQUAL) }
     var values by rememberSaveable(expenseId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var saving by remember { mutableStateOf(false) }
-    var showRateOnlyConfirm by remember(expenseId, baseCurrency) { mutableStateOf(false) }
+    var review by remember(expenseId, baseCurrency) { mutableStateOf<ExpenseReview?>(null) }
     var showClearObsolete by remember(expenseId, baseCurrency) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -124,6 +131,12 @@ fun ExpenseSplitScreen(
     val current = expense
     val tripInfo = trip
     val ready = current != null && tripInfo != null && hydrated && participants != null && shares != null
+    val snapshot = if (ready && current != null && baseCurrency != null) {
+        ExpenseReview(current, baseCurrency, shares.orEmpty(), people)
+    } else null
+    val rates = remember(history, current, baseCurrency) {
+        if (current == null || baseCurrency == null) emptyList() else recentRates(history, current, baseCurrency)
+    }
     val foreign = current != null && baseCurrency != null && current.currencyCode != baseCurrency
     val draftDate = rateDate.trim().takeIf { foreign }
     val draftRate = if (draftDate == null) null else {
@@ -178,7 +191,7 @@ fun ExpenseSplitScreen(
                                     finance.saveAllocation(
                                         tripId, expenseId, payerId, rate, rateDate, mode,
                                         chosen.map { id -> id to values[id].orEmpty() },
-                                        expectedBaseCurrency = baseCurrency
+                                        expectedBaseCurrency = baseCurrency, expected = snapshot
                                     )
                                     onSaved()
                                 } catch (cancelled: CancellationException) {
@@ -242,6 +255,24 @@ fun ExpenseSplitScreen(
                     isError = invalidRate,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
+                if (rates.isNotEmpty()) {
+                    Text("이 여행에 저장한 환율 · " + tripDateLabel(rates.first().date),
+                        style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                        rates.forEach { suggestion ->
+                            TripChoiceChip(
+                                label = "${suggestion.rate} ${tripInfo.currencyCode} 적용",
+                                selected = suggestion.rate == draftRate && suggestion.date == draftDate,
+                                enabled = !saving,
+                                onClick = {
+                                    rate = suggestion.rate
+                                    rateDate = suggestion.date
+                                    error = null
+                                }
+                            )
+                        }
+                    }
+                }
                 TripDateField(
                     label = "환율 기준일 *",
                     date = rateDate,
@@ -259,10 +290,10 @@ fun ExpenseSplitScreen(
                     color = if (rateOnlyReady) palette.textPrimary else palette.warning
                 )
                 TripSecondaryButton(
-                    label = "환율만 저장 (기존 분담 초기화)",
-                    enabled = !saving && rateOnlyReady,
+                    label = if (shares.isNullOrEmpty()) "환율만 저장" else "환율 변경 및 분담 재계산",
+                    enabled = !saving && rateOnlyReady && snapshot != null,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { showRateOnlyConfirm = true }
+                    onClick = { review = snapshot }
                 )
             } else if (estimate == null) {
                 Text("정산 범위를 넘는 금액입니다. 지출 내역에서 금액을 수정해 주세요.", color = palette.warning)
@@ -371,7 +402,9 @@ fun ExpenseSplitScreen(
                                 chosen.any { it !in labels } -> "삭제된 동행자가 있어요. 설정을 다시 열어 주세요."
                                 chosen.size > 100 -> "분담 대상은 최대 100명까지 선택할 수 있어요."
                                 mode == SplitMode.PERCENT -> "각 비율을 입력하고 합계를 100%로 맞춰 주세요."
-                                else -> "부담액 합계를 " + displayMinor(estimate, tripInfo.currencyCode) + "에 맞춰 주세요."
+                                else -> amountDifference(estimate, chosen.map { values[it].orEmpty() }, tripInfo.currencyCode)
+                                    ?.takeIf { it != 0L }?.let { allocationDifferenceLabel(it, tripInfo.currencyCode) }
+                                    ?: ("부담액 합계를 " + displayMinor(estimate, tripInfo.currencyCode) + "에 맞춰 주세요.")
                             },
                             color = palette.warning
                         )
@@ -429,21 +462,25 @@ fun ExpenseSplitScreen(
             )
         }
     }
-    if (showRateOnlyConfirm) {
-        TripConfirmDialog(
-            title = "환율만 저장",
-            message = "환율만 저장하면 기존 결제자와 분담 내역이 초기화됩니다. 원래 지출 금액과 통화는 유지됩니다.",
-            confirmLabel = "환율만 저장",
-            destructive = true,
-            enabled = !saving && rateOnlyReady,
-            onConfirm = {
-                showRateOnlyConfirm = false
-                if (!saving && rateOnlyReady) {
+    review?.let { source ->
+        ExpenseReviewDialog(
+            source = source, next = source.expense, initialRate = rate, initialDate = rateDate.trim(),
+            saving = saving, onCancel = { review = null },
+            onSave = { revision, _ ->
+                if (!saving) {
+                    review = null
                     saving = true
                     error = null
                     scope.launch {
                         try {
-                            finance.saveRate(tripId, expenseId, rate, rateDate, expectedBaseCurrency = baseCurrency)
+                            finance.saveRate(
+                                tripId, expenseId, revision.rate, revision.date, source.base,
+                                expected = source, adjustments = revision.adjustments
+                            )
+                            source.mode?.let { preserved ->
+                                android.widget.Toast.makeText(context, "기존 ${preserved.label} 분담을 유지했어요.",
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
                             onSaved()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -453,8 +490,7 @@ fun ExpenseSplitScreen(
                         }
                     }
                 }
-            },
-            onDismiss = { showRateOnlyConfirm = false }
+            }
         )
     }
     if (showClearObsolete && baseCurrency != null) {
