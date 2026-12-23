@@ -121,6 +121,11 @@ class TripCanvas3BScreenTest {
                 click("검토 완료로 표시", expectedAfter = "검토 완료")
                 awaitText("검토 완료 취소")
                 capture("06-settlement-confirmed")
+                click("검토 완료 취소", expectedAfter = "검토 완료로 표시")
+                awaitText("현지 → 민재")
+                assertFalse(device.hasObject(By.textStartsWith("검토 완료 시각 ")))
+                click("검토 완료로 표시", expectedAfter = "검토 완료")
+                awaitText("검토 완료 취소")
                 click("10.00 USD · 환율·분담 설정", expectedAfter = "환율 스냅샷")
                 awaitText("환율 스냅샷")
                 capture("07-expense-split")
@@ -326,8 +331,10 @@ class TripCanvas3BScreenTest {
         }
     }
 
-    private fun uiSelector(text: String) =
-        if (text.endsWith(" 열기") || text == "저장 장소 관리") By.desc(text) else By.text(text)
+    private fun uiSelector(text: String) = when (text) {
+        "경비·정산 열기", "보관함 열기", "예약 열기", "저장 장소 관리" -> By.desc(text)
+        else -> By.text(text)
+    }
 
     private fun clickWorkspaceCard(label: String, expectedScreenTitle: String? = null) {
         val isBooking = label == "예약 열기"
