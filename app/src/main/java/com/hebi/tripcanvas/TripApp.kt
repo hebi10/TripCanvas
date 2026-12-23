@@ -462,6 +462,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                             BackupScreen(
                                 database = tripDatabase,
                                 tripRepository = tripRepository,
+                                onOpenTrip = { id -> navController.navigate(TripDestinations.workspace(id)) },
                                 onBack = { navController.popBackStack() }
                             )
                         }

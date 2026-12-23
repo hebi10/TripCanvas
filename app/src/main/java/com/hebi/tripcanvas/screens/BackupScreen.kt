@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 fun BackupScreen(
     database: TripDatabase,
     tripRepository: TripRepository,
+    onOpenTrip: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -82,6 +83,19 @@ fun BackupScreen(
     val p = TripDesign.palette
     val existing by remember(tripRepository) { tripRepository.trips }
         .collectAsState(initial = null)
+    var movingTrip by rememberSaveable { mutableStateOf(false) }
+    if (movingTrip) {
+        TripTransferScreen(
+            trips = existing,
+            service = mediaService,
+            onOpenTrip = { id ->
+                movingTrip = false
+                onOpenTrip(id)
+            },
+            onBack = { movingTrip = false }
+        )
+        return
+    }
     var pending by remember { mutableStateOf<TripBackupSnapshot?>(null) }
     var pendingCheckpoint by remember { mutableStateOf<RestoreCheckpoint?>(null) }
     var checkpointAvailable by remember { mutableStateOf(false) }
@@ -378,6 +392,14 @@ fun BackupScreen(
 
     TripPageFrame(title = "백업·복원", onBack = { if (!busy) onBack() }, contentSpacing = TripSpacing.md) {
         TripSectionHeading(
+            title = "다른 기기로 이동",
+            supportingText = "원하는 여행만 파일로 만들거나 기존 여행을 유지하며 한 건을 추가합니다."
+        )
+        TripSecondaryButton(
+            label = "여행 한 건 옮기기", onClick = { movingTrip = true },
+            enabled = !busy, modifier = Modifier.fillMaxWidth()
+        )
+        TripSectionHeading(
             title = "로컬 데이터 백업",
             supportingText = existing?.let { "현재 기기의 여행 ${it.size}개 · 모든 여행을 한 파일에 저장합니다." }
                 ?: "기기에 저장된 여행을 확인하고 있어요."
@@ -389,7 +411,7 @@ fun BackupScreen(
             ) {
                 TripSectionHeading(
                     title = "여행 데이터만",
-                    supportingText = "암호화 백업(.tcb) · 사진과 예약 문서 원본은 제외됩니다."
+                    supportingText = "암호화 백업(.tcb) · 사진과 예약 문서 원본은 제외됩니다. 다른 기기에서 사진을 다시 연결해야 할 수 있습니다."
                 )
                 Text(
                     "데이터 형식 v${TripBackupCodec.VERSION} · 최대 ${TripBackupCodec.MAX_BYTES / 1024 / 1024}MiB",
@@ -518,7 +540,7 @@ fun BackupScreen(
                         "성공한 경우에만 모든 여행과 연결된 데이터를 교체합니다."
                 )
                 Text(
-                    "복원한 원본은 앱 저장소에 최대 200MB까지 보관합니다. 앱이나 앱 데이터를 지우면 사라집니다.",
+                    "복원하거나 가져온 원본은 앱 저장소에 최대 200MiB까지 보관합니다. 앱이나 앱 데이터를 지우면 사라집니다.",
                     style = MaterialTheme.typography.bodySmall, color = p.textSecondary
                 )
             }
@@ -778,7 +800,7 @@ private data class PendingMediaRestore(
 )
 
 @Composable
-private fun BackupPasswordDialog(
+internal fun BackupPasswordDialog(
     exporting: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (CharArray) -> Unit

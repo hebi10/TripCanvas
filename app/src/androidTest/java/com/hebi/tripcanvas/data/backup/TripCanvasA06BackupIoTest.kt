@@ -538,6 +538,134 @@ class TripCanvasA06BackupIoTest {
     }
 
     @Test
+    fun transferChecksOnlySelectedTripAndAddsWithoutReplacingAnotherTrip() = runBlocking {
+        val from = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        val to = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        val photo = createTestDocument("image/png", "png")
+        val pdf = createTestDocument("application/pdf", "pdf")
+        val output = createTestDocument("application/octet-stream", "tct")
+        val password = UUID.randomUUID().toString().toCharArray()
+        val resolver = context.contentResolver
+        val png = byteArrayOf(1, 2, 3, 4)
+        val document = "%PDF-1.4\nQA original\n%%EOF\n".toByteArray()
+        val root = File(context.filesDir, "restored_media")
+        val existingDirectories = root.listFiles().orEmpty().toSet()
+        fun newDirectories() = root.listFiles().orEmpty().filterNot { it in existingDirectories }
+        try {
+            requireNotNull(resolver.openOutputStream(photo, "wt")).use { it.write(png) }
+            requireNotNull(resolver.openOutputStream(pdf, "wt")).use { it.write(document) }
+            val missing = "content://qa-a06.invalid/documents/missing.png"
+            val departure = completeSnapshot().copy(moments = listOf(
+                TravelMomentEntity("alpha", "a06-trip", null, photo.toString(), "기록", 1000L),
+                TravelMomentEntity("beta", "a06-trip", null, missing, "", 2000L)
+            ))
+            val dao = from.backupDao()
+            dao.insertSnapshot(departure)
+            dao.insertBookingAttachments(listOf(BookingAttachmentEntity(
+                "ticket", "a06-booking", pdf.toString(), "QA-REFERENCE-EXAMPLE.pdf", "application/pdf", 1200L
+            )))
+            dao.insertTrips(listOf(trip("other")))
+            dao.insertMoments(listOf(TravelMomentEntity("gamma", "other", null, missing, "other only", 3000L)))
+            val exporter = PortableAttachmentBackupService(context, from)
+            val plan = exporter.prepareTrip("a06-trip")
+            assertEquals(departure, plan.snapshot)
+            assertEquals(3, plan.originals.size)
+            assertTrue(plan.originals.none { it.label.contains("QA-REFERENCE-EXAMPLE") })
+            assertTrue(plan.select(emptySet()).problem != null)
+            assertTrue(runCatching { exporter.exportTrip(output, password, plan.select(emptySet())) }.isFailure)
+            assertTrue(runCatching { exporter.checkSources() }.isFailure)
+            val relinked = exporter.prepareTrip("a06-trip", mapOf("photo:beta" to photo))
+            assertEquals(null, relinked.select(emptySet()).problem)
+            val selection = plan.select(setOf("photo:beta"))
+            assertEquals(2, selection.included.size)
+            requireNotNull(resolver.openOutputStream(photo, "wt")).use { it.write(png.reversedArray()) }
+            assertTrue(runCatching { exporter.exportTrip(output, password, selection) }.isFailure)
+            assertEquals(-1, requireNotNull(resolver.openInputStream(output)).use { it.read() })
+            requireNotNull(resolver.openOutputStream(photo, "wt")).use { it.write(png) }
+            assertEquals(2, exporter.exportTrip(output, password, selection).files)
+            assertEquals(departure, dao.tripSnapshot("a06-trip"))
+            assertArrayEquals(png, requireNotNull(resolver.openInputStream(photo)).use { it.readBytes() })
+
+            val importer = PortableAttachmentBackupService(context, to)
+            val before = trip("already-here")
+            to.tripDao().insert(before)
+            assertTrue(runCatching { importer.preview(output, password) }.isFailure)
+            assertTrue(runCatching { importer.previewTrip(output, password.reversedArray()) }.isFailure)
+            val preview = importer.previewTrip(output, password)
+            assertEquals(listOf(before), preview.similar)
+            assertFalse(preview.duplicate)
+            assertEquals(1, preview.archive.excludedOriginals?.size)
+            assertEquals(2, preview.archive.media.size)
+            assertEquals("사진 원본 제외", preview.archive.snapshot.moments.last().caption)
+            assertFalse(preview.archive.snapshot.moments.any { it.photoUri == missing || it.photoUri == photo.toString() })
+            assertEquals(listOf(before), to.backupDao().allTrips())
+            assertTrue(runCatching { importer.restore(output, password, preview.archive) }.isFailure)
+            val bytes = requireNotNull(resolver.openInputStream(output)).use { it.readBytes() }
+            requireNotNull(resolver.openOutputStream(output, "wt")).use { it.write(bytes.dropLast(1).toByteArray()) }
+            assertTrue(runCatching { importer.importTrip(output, password, preview) }.isFailure)
+            assertTrue(newDirectories().isEmpty())
+            assertEquals(listOf(before), to.backupDao().allTrips())
+            requireNotNull(resolver.openOutputStream(output, "wt")).use { it.write(bytes) }
+
+            importer.importTrip(output, password, preview)
+            val loaded = to.backupDao().tripSnapshot("a06-trip")
+            assertEquals(before, to.tripDao().findById(before.id))
+            assertEquals(departure.copy(moments = loaded.moments), loaded)
+            assertEquals(2, loaded.moments.size)
+            assertEquals(null, loaded.moments.last().photoUri)
+            val restored = Uri.parse(requireNotNull(loaded.moments.first().photoUri))
+            val restoredPdf = Uri.parse(to.backupDao().allBookingAttachments().single().uriString)
+            assertArrayEquals(png, requireNotNull(resolver.openInputStream(restored)).use { it.readBytes() })
+            assertArrayEquals(document, requireNotNull(resolver.openInputStream(restoredPdf)).use { it.readBytes() })
+            val duplicate = importer.previewTrip(output, password)
+            assertTrue(duplicate.duplicate)
+            assertTrue(runCatching { importer.importTrip(output, password, duplicate) }.isFailure)
+            assertEquals(2, to.backupDao().allTrips().size)
+            assertEquals(1, newDirectories().size)
+        } finally {
+            password.fill('\u0000')
+            newDirectories().forEach { it.deleteRecursively() }
+            listOf(photo, pdf, output).forEach { resolver.delete(it, null, null) }
+            from.close()
+            to.close()
+        }
+    }
+
+    @Test
+    fun dataOnlyTransferRequiresConsentAndRollsBackOnChildIdCollision() = runBlocking {
+        val from = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        val to = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        val output = createTestDocument("application/octet-stream", "tct")
+        val password = UUID.randomUUID().toString().toCharArray()
+        try {
+            val snapshot = completeSnapshot()
+            from.backupDao().insertSnapshot(snapshot)
+            val exporter = PortableAttachmentBackupService(context, from)
+            val selection = exporter.prepareTrip("a06-trip").select(emptySet())
+            assertTrue(runCatching { exporter.exportTrip(output, password, selection) }.isFailure)
+            exporter.exportTrip(output, password, selection, dataOnlyConfirmed = true)
+            val importer = PortableAttachmentBackupService(context, to)
+            val request = importer.previewTrip(output, password)
+            assertEquals(emptyList<String>(), request.archive.excludedOriginals)
+            assertTrue(request.archive.media.isEmpty())
+            val previous = trip("other")
+            to.tripDao().insert(previous)
+            assertTrue(runCatching { importer.importTrip(output, password, request) }.isFailure)
+            val checkAgain = importer.previewTrip(output, password)
+            to.backupDao().insertPlaces(snapshot.places.map { it.copy(tripId = previous.id) })
+            val existing = to.backupDao().snapshot()
+            assertTrue(runCatching { importer.importTrip(output, password, checkAgain) }.isFailure)
+            assertEquals(existing, to.backupDao().snapshot())
+            assertEquals(snapshot, from.backupDao().snapshot())
+        } finally {
+            password.fill('\u0000')
+            context.contentResolver.delete(output, null, null)
+            from.close()
+            to.close()
+        }
+    }
+
+    @Test
     fun archiveReaderRejectsTraversalMissingLinksAndWrongDigest() = runBlocking {
         val snapshot = completeSnapshot().copy(moments = listOf(
             TravelMomentEntity("a06-photo", "a06-trip", null,

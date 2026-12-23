@@ -198,6 +198,28 @@ class TripBackupService(
         }
     }
 
+    /** A transfer adds rows only. It neither replaces the database nor consumes the
+     * last whole-database recovery point. Serialize it with restore and cleanup. */
+    internal suspend fun appendTrip(
+        snapshot: TripBackupSnapshot,
+        attachments: List<BookingAttachmentEntity>,
+        expectedTrips: List<com.hebi.tripcanvas.data.local.TripEntity>
+    ) {
+        val trip = snapshot.trips.single()
+        RestoreCheckpointCodec.validate(
+            RestoreCheckpoint("transfer", System.currentTimeMillis(), snapshot, attachments)
+        )
+        restoreMutex.withLock {
+            database.withTransaction {
+                val dao = database.backupDao()
+                check(dao.allTrips() == expectedTrips) { "여행 목록이 바뀌었습니다. 다시 확인하세요." }
+                check(dao.scopedTrip(trip.id).isEmpty()) { "이미 저장된 여행입니다." }
+                dao.insertSnapshot(snapshot)
+                dao.insertBookingAttachments(attachments)
+            }
+        }
+    }
+
     internal suspend fun restorePortable(
         snapshot: TripBackupSnapshot,
         attachments: List<BookingAttachmentEntity>

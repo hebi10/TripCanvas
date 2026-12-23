@@ -26,7 +26,9 @@ data class PortableAttachmentPreview(
     val snapshot: TripBackupSnapshot,
     val media: List<PortableMediaRecord>,
     val originalBytes: Int,
-    val archiveSha256: String
+    val archiveSha256: String,
+    // null marks a complete .tcm backup. Even a .tct with no exclusions carries an empty list.
+    val excludedOriginals: List<String>? = null
 )
 
 internal object PortableMediaReader {
@@ -70,7 +72,8 @@ internal object PortableMediaReader {
     fun inspect(
         plaintext: ByteArray,
         archiveSha256: String,
-        openMediaOutput: ((String) -> OutputStream)? = null
+        openMediaOutput: ((String) -> OutputStream)? = null,
+        transfer: Boolean = false
     ): PortableAttachmentPreview {
         require(plaintext.size in 1..PortableMediaArchive.MAX_PAYLOAD_BYTES)
         require(archiveSha256.matches(shaPattern))
@@ -107,8 +110,22 @@ internal object PortableMediaReader {
             snapshot to requireNotNull(manifest)
         }
 
-        require(copied.isNotEmpty())
-        require(manifest.getString("format") == "tripcanvas-portable-media" && manifest.getInt("version") == 1)
+        require(manifest.getInt("version") == 1)
+        val excluded = if (transfer) {
+            require(manifest.getString("format") == TRIP_TRANSFER_FORMAT)
+            require(snapshot.trips.size == 1)
+            val schedules = snapshot.itineraries.map { it.id }.toHashSet()
+            require(snapshot.visits.all { it.itineraryItemId == null || it.itineraryItemId in schedules })
+            val skipped = manifest.getJSONArray("excluded")
+            require(manifest.getInt("originalCount") == copied.size + skipped.length())
+            List(skipped.length()) { index ->
+                skipped.getString(index).also { require(it.length in 1..300) }
+            }
+        } else {
+            require(copied.isNotEmpty())
+            require(manifest.getString("format") == "tripcanvas-portable-media")
+            null
+        }
         require(manifest.getInt("originalBytes") == total)
         val rows = manifest.getJSONArray("media")
         require(rows.length() == copied.size)
@@ -144,6 +161,6 @@ internal object PortableMediaReader {
         }
         require(linkedPhotos == photos.keys)
         require(records.map { it.path }.toSet() == copied.keys)
-        return PortableAttachmentPreview(snapshot, records, total, archiveSha256)
+        return PortableAttachmentPreview(snapshot, records, total, archiveSha256, excluded)
     }
 }
