@@ -3,6 +3,7 @@ package com.hebi.tripcanvas.data.local
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -31,6 +32,21 @@ interface BookingDao {
 
     @Insert
     suspend fun addAttachment(item: BookingAttachmentEntity)
+
+    @Transaction
+    suspend fun insertWithAttachments(item: BookingEntity, documents: List<BookingAttachmentEntity>) {
+        insert(item)
+        documents.forEach {
+            require(it.bookingId == item.id)
+            addAttachment(it)
+        }
+    }
+
+    @Query("""UPDATE booking_attachments SET uriString = :uri, displayName = :name, mimeType = :mime,
+        addedAtMillis = :addedAt WHERE id = :id AND bookingId = :bookingId AND uriString = :previousUri""")
+    suspend fun replaceAttachment(
+        id: String, bookingId: String, previousUri: String, uri: String, name: String, mime: String, addedAt: Long
+    ): Int
 
     @Query("DELETE FROM booking_attachments WHERE id = :id AND bookingId = :bookingId")
     suspend fun deleteAttachment(bookingId: String, id: String): Int

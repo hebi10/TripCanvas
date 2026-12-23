@@ -254,18 +254,22 @@ fun TripLiveScreen(
                 Text("오늘 예정된 예약이 없습니다.", color = palette.textSecondary)
             } else {
                 val context = androidx.compose.ui.platform.LocalContext.current
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
                 todayReservations.forEach { booking ->
                     key(booking.id) {
                         val documents by remember(booking.id, bookings) {
                             bookings.attachments(booking.id)
                         }.collectAsState(initial = emptyList())
                         var openError by remember { mutableStateOf<String?>(null) }
+                        var opening by remember { mutableStateOf(false) }
+                        val openScope = rememberCoroutineScope()
                         TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(TripSpacing.sm),
                                 verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                             ) {
-                                Text(booking.title, style = MaterialTheme.typography.titleMedium)
+                                Text(bookingListLabel(booking.title, booking.referenceNumber),
+                                    style = MaterialTheme.typography.titleMedium)
                                 Text(booking.startAtLocal?.substringAfter("T")?.take(5) ?: "시간 미정",
                                     color = palette.textSecondary)
                                 TripSecondaryButton(
@@ -275,9 +279,21 @@ fun TripLiveScreen(
                                 )
                                 documents.forEach { document ->
                                     TripSecondaryButton(
-                                        label = "파일 열기 · " + document.displayName,
-                                        onClick = { openError = openBookingFile(context, document) },
-                                        enabled = savingId == null
+                                        label = "파일 열기 · " + bookingListLabel(document.displayName, booking.referenceNumber),
+                                        onClick = {
+                                            if (!opening) {
+                                                opening = true
+                                                openError = null
+                                                openScope.launch {
+                                                    try {
+                                                        openError = openBookingFile(context, document, lifecycle)
+                                                    } finally {
+                                                        opening = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = savingId == null && !opening
                                     )
                                 }
                                 openError?.let { Text(it, color = palette.error) }

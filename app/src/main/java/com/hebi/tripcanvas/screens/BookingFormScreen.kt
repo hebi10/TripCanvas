@@ -1,9 +1,7 @@
 package com.hebi.tripcanvas.screens
 
 import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hebi.tripcanvas.data.BookingInput
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.BookingType
@@ -57,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,6 +78,13 @@ private val BookingInputSaver = listSaver<BookingInput, String>(
     restore = { BookingInput(BookingType.valueOf(it[0]), it[1], it[2], it[3], it[4]) }
 )
 
+private data class PendingDocument(val uri: String, val name: String)
+
+private val PendingDocumentsSaver = listSaver<List<PendingDocument>, String>(
+    save = { files -> files.flatMap { listOf(it.uri, it.name) } },
+    restore = { values -> values.chunked(2).map { PendingDocument(it[0], it[1]) } }
+)
+
 @Composable
 fun BookingFormScreen(
     tripId: String,
@@ -87,6 +94,7 @@ fun BookingFormScreen(
     onSaved: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val palette = TripDesign.palette
     val scope = rememberCoroutineScope()
     var retry by remember(tripId, bookingId) { mutableStateOf(0) }
@@ -114,6 +122,12 @@ fun BookingFormScreen(
     var saveFailed by remember { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
     var removingId by remember { mutableStateOf<String?>(null) }
+    var reconnectId by rememberSaveable(tripId, bookingId) { mutableStateOf<String?>(null) }
+    var reconnectUri by rememberSaveable(tripId, bookingId) { mutableStateOf<String?>(null) }
+    var pending by rememberSaveable(tripId, bookingId, stateSaver = PendingDocumentsSaver) {
+        mutableStateOf(emptyList<PendingDocument>())
+    }
+    var opening by remember { mutableStateOf(false) }
     var showReference by remember(bookingId) { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { showReference = false }
     val titleFocus = remember { FocusRequester() }
@@ -128,7 +142,7 @@ fun BookingFormScreen(
         }
     }
     val dirty = hydrated && if (bookingId == null) {
-        input != BookingInput()
+        input != BookingInput() || pending.isNotEmpty()
     } else {
         stored != null && input != stored.toInput()
     }
@@ -142,40 +156,58 @@ fun BookingFormScreen(
     val documentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && bookingId != null && !saving) {
+        val previousId = reconnectId
+        val previousUri = reconnectUri
+        reconnectId = null
+        reconnectUri = null
+        if (uri != null && !saving) {
             error = null
             saving = true
             scope.launch {
                 try {
-                    val resolver = context.contentResolver
-                    val (mime, display) = withContext(Dispatchers.IO) {
-                        val type = resolver.getType(uri).orEmpty()
-                        val name = resolver.query(
-                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-                        )?.use { cursor ->
-                            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                    val source = bookingFileSource(context, uri)
+                    if (bookingId == null) {
+                        if (pending.any { it.uri == source.uri }) {
+                            error = "이미 선택한 파일입니다."
+                            return@launch
                         }
-                        type to (name ?: "예약 문서")
+                        withContext(Dispatchers.IO) {
+                            PortableMediaArchive.extension(source.mimeType.lowercase(java.util.Locale.ROOT), photo = false)
+                            requireNotNull(source.openInputStream()).use { PortableMediaArchive.validateAttachmentSize(it) }
+                        }
+                        pending = pending + PendingDocument(source.uri, source.displayName)
+                    } else {
+                        val previous = previousId?.let { id ->
+                            repository.attachments(bookingId).first().single { it.id == id && it.uriString == previousUri }
+                        }
+                        repository.linkDocument(tripId, bookingId, source, previous)
                     }
-                    repository.attachDocument(
-                        tripId, bookingId, uri.toString(), display, mime,
-                        retainReadPermission = {
-                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                    ) { resolver.openInputStream(uri) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: SecurityException) {
                     error = "파일 접근 권한을 유지할 수 없습니다. 다른 파일을 선택해 주세요."
                 } catch (failed: IllegalArgumentException) {
-                    error = "파일을 연결할 수 없습니다. 비어 있지 않은 10MB 이하의 지원 파일을 선택해 주세요."
+                    error = "파일을 연결할 수 없습니다. 비어 있지 않은 10MiB 이하의 지원 파일을 선택해 주세요."
                 } catch (_: Exception) {
                     error = "파일을 읽거나 연결하지 못했습니다. 원본을 확인한 뒤 다시 선택해 주세요."
                 } finally {
                     saving = false
                 }
             }
+        }
+    }
+
+    fun pickDocument(replace: BookingAttachmentEntity? = null) {
+        if (saving || opening) return
+        reconnectId = replace?.id
+        reconnectUri = replace?.uriString
+        error = null
+        try {
+            documentPicker.launch(PortableMediaArchive.bookingMimeTypes.toTypedArray())
+        } catch (_: ActivityNotFoundException) {
+            reconnectId = null
+            reconnectUri = null
+            error = "기기의 파일 선택기를 열 수 없습니다. 파일 관리 앱을 확인해 주세요."
         }
     }
 
@@ -187,7 +219,8 @@ fun BookingFormScreen(
             if (hydrated && data != null && (bookingId == null || stored != null)) {
                 if (saveFailed) {
                     Text(
-                        "예약 정보를 저장하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요.",
+                        if (pending.isEmpty()) "예약 정보를 저장하지 못했습니다. 입력 내용을 확인하고 다시 시도해 주세요."
+                        else "저장하지 못했습니다. 선택한 파일의 형식·크기·권한을 확인하거나 다시 선택해 주세요.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.error
                     )
@@ -195,7 +228,7 @@ fun BookingFormScreen(
                 TripPrimaryButton(
                     label = if (saving) "저장 중" else "예약 정보 저장",
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
+                    enabled = !saving && !opening,
                     onClick = {
                         submitted = true
                         saveFailed = false
@@ -210,7 +243,8 @@ fun BookingFormScreen(
                                 val draft = input
                                 scope.launch {
                                     try {
-                                        val id = repository.save(tripId, draft, bookingId)
+                                        val files = pending.map { bookingFileSource(context, Uri.parse(it.uri)) }
+                                        val id = repository.save(tripId, draft, bookingId, files)
                                         onSaved(id)
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
@@ -358,7 +392,7 @@ fun BookingFormScreen(
             TripDivider()
             TripSectionHeading(
                 title = "예약 첨부",
-                supportingText = "PDF·JPEG·PNG·WebP·GIF·HEIC·HEIF·AVIF · 파일당 최대 10MB"
+                supportingText = "PDF·JPEG·PNG·WebP·GIF·HEIC·HEIF·AVIF · 파일당 최대 10MiB"
             )
             Text(
                 "JSON 백업에 원본과 파일 연결 정보는 포함되지 않습니다. 파일을 옮기거나 권한이 만료되면 다시 연결해 주세요.",
@@ -385,7 +419,8 @@ fun BookingFormScreen(
                             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                         ) {
                             Text(
-                                document.displayName,
+                                if (showReference) document.displayName
+                                else bookingListLabel(document.displayName, stored?.referenceNumber.orEmpty()),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.textPrimary
                             )
@@ -396,7 +431,7 @@ fun BookingFormScreen(
                             )
                             if (runCatching { PortableMediaArchive.extension(document.mimeType, photo = false) }.isFailure) {
                                 Text(
-                                    "첨부 포함 백업에서 지원하지 않는 형식입니다. 지원 파일을 다시 첨부하고 이 연결을 제거하세요.",
+                                    "첨부 포함 백업에서 지원하지 않는 형식입니다. 지원되는 파일로 다시 연결해 주세요.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textSecondary
                                 )
@@ -408,39 +443,60 @@ fun BookingFormScreen(
                             ) {
                                 TripSecondaryButton(
                                     label = "파일 열기",
-                                    enabled = !saving,
+                                    enabled = !saving && !opening,
                                     onClick = {
-                                        error = openBookingFile(context, document)
+                                        if (!opening) {
+                                            opening = true
+                                            scope.launch {
+                                                try {
+                                                    error = openBookingFile(context, document, lifecycle)
+                                                } finally {
+                                                    opening = false
+                                                }
+                                            }
+                                        }
                                     }
                                 )
                                 TripSecondaryButton(
+                                    label = "파일 다시 연결",
+                                    enabled = !saving && !opening,
+                                    onClick = { pickDocument(document) }
+                                )
+                                TripSecondaryButton(
                                     label = "파일 연결 제거",
-                                    enabled = !saving,
+                                    enabled = !saving && !opening,
                                     onClick = { removingId = document.id }
                                 )
                             }
                         }
                     }
                 }
-                TripSecondaryButton(
-                    label = "PDF·이미지 첨부",
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                    onClick = {
-                        error = null
-                        try {
-                            documentPicker.launch(PortableMediaArchive.bookingMimeTypes.toTypedArray())
-                        } catch (failed: ActivityNotFoundException) {
-                            error = "기기의 파일 선택기를 열 수 없습니다. 파일 관리 앱을 확인해 주세요."
-                        }
-                    }
-                )
             } else {
                 Text(
-                    "예약 정보를 저장한 뒤 파일을 첨부할 수 있습니다.",
+                    if (pending.isEmpty()) "선택한 파일은 예약 정보와 함께 저장됩니다."
+                    else "파일 ${pending.size}개 선택 · 아직 저장되지 않았습니다.",
                     color = palette.textSecondary
                 )
+                pending.forEach { file ->
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(bookingListLabel(file.name, input.referenceNumber.trim()),
+                            color = palette.textPrimary, modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically))
+                        androidx.compose.material3.TextButton(
+                            enabled = !saving,
+                            onClick = { pending = pending - file; saveFailed = false }
+                        ) { Text("선택 해제") }
+                    }
+                }
             }
+            TripSecondaryButton(
+                label = "PDF·이미지 첨부",
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !saving && !opening,
+                onClick = { pickDocument() }
+            )
             if (error != null) {
                 TripErrorState(
                     title = "예약 작업 오류", description = requireNotNull(error),
@@ -483,25 +539,6 @@ fun BookingFormScreen(
             }
         )
     }
-}
-
-internal fun openBookingFile(
-    context: android.content.Context,
-    document: BookingAttachmentEntity
-): String? = try {
-    val uri = Uri.parse(document.uriString)
-    require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
-    context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, document.mimeType)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    })
-    null
-} catch (_: ActivityNotFoundException) {
-    "파일을 열 수 있는 앱이 없습니다. PDF 또는 이미지 뷰어를 확인해 주세요."
-} catch (_: SecurityException) {
-    "파일 접근 권한이 만료됐습니다. 예약 편집에서 파일을 다시 첨부해 주세요."
-} catch (_: Exception) {
-    "원본 파일을 열지 못했습니다. 예약 편집에서 파일을 다시 첨부해 주세요."
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)

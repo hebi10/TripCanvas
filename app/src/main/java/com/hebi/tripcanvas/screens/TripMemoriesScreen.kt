@@ -8,14 +8,26 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -26,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -39,6 +52,8 @@ import com.hebi.tripcanvas.data.backup.PhotoArchiveSourceException
 import com.hebi.tripcanvas.data.backup.PortableMediaArchive
 import com.hebi.tripcanvas.data.backup.TravelMediaArchivePolicy
 import com.hebi.tripcanvas.data.backup.TravelMediaExportService
+import com.hebi.tripcanvas.data.local.TravelMomentEntity
+import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
 import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
@@ -49,7 +64,9 @@ import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.components.TripStatusTone
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripTextField
+import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
+import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.Instant
@@ -309,13 +326,44 @@ fun TripMemoriesScreen(
                         modifier = Modifier.padding(TripSpacing.md),
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                     ) {
-                        Text(formatMomentTime(moment.createdAtUtcMillis, zone), style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                        key(moment.id) {
+                            MomentActions(
+                                moment, zone, enabled = !saving && !exporting,
+                                choosePhoto = { choosePhoto(moment.id) },
+                                save = { change, text, close ->
+                                    if (!saving && !exporting) {
+                                        saving = true
+                                        scope.launch {
+                                            try {
+                                                val changed = when (change) {
+                                                    MomentAction.Delete -> journal.deleteMoment(moment)
+                                                    else -> journal.editMoment(moment, text, change == MomentAction.Detach)
+                                                }
+                                                check(changed)
+                                                exportStatus = null
+                                                exportError = null
+                                                close(null)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                close("기록을 변경하지 못했어요. 최신 기록을 확인해 주세요.")
+                                            } finally {
+                                                saving = false
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
                         Text(moment.caption.ifBlank { "사진 기록" }, style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
                         Text(if (moment.visitId == null) "연결하지 않은 기록" else
                             visitById[moment.visitId]?.titleSnapshot ?: "연결 해제된 방문",
                             color = palette.textSecondary)
                         if (moment.photoUri != null) {
-                            TravelPhotoThumbnail(listOf(moment.photoUri), photoRefresh)
+                            TravelPhotoThumbnail(listOf(moment.photoUri), photoRefresh) {
+                                TripSecondaryButton(label = "사진 다시 연결", enabled = !saving && !exporting,
+                                    onClick = { choosePhoto(moment.id) })
+                            }
                             if (oversizedByUri[moment.photoUri] ?: photoExceedsBackupLimit(moment.photoUri)) {
                                 Text(sizeWarning, color = palette.warning, style = MaterialTheme.typography.bodyMedium)
                             }
@@ -336,11 +384,13 @@ fun TripMemoriesScreen(
                                 }
                             })
                         }
-                        TripSecondaryButton(
-                            label = if (moment.photoUri == null) "원본 사진 연결" else "사진 다시 연결",
-                            enabled = !saving && !exporting,
-                            onClick = { choosePhoto(moment.id) }
-                        )
+                        if (moment.photoUri == null) {
+                            TripSecondaryButton(
+                                label = "원본 사진 연결",
+                                enabled = !saving && !exporting,
+                                onClick = { choosePhoto(moment.id) }
+                            )
+                        }
                         relinkError?.takeIf { it.first == moment.id }?.let {
                             TripErrorState(title = "사진 연결 오류", description = it.second)
                         }
@@ -388,6 +438,106 @@ fun TripMemoriesScreen(
     }
 }
 
+private enum class MomentAction { Edit, Detach, Delete }
+
+@Composable
+private fun MomentActions(
+    moment: TravelMomentEntity,
+    zone: ZoneId,
+    enabled: Boolean,
+    choosePhoto: () -> Unit,
+    save: (MomentAction, String, (String?) -> Unit) -> Unit
+) {
+    val palette = TripDesign.palette
+    var expanded by remember { mutableStateOf(false) }
+    var action by rememberSaveable(moment.id, moment.caption, moment.photoUri) { mutableStateOf<MomentAction?>(null) }
+    var text by rememberSaveable(moment.id) { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun begin(next: MomentAction) {
+        expanded = false
+        problem = null
+        text = moment.caption
+        action = next
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(formatMomentTime(moment.createdAtUtcMillis, zone), modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+        Box {
+            IconButton(
+                onClick = { expanded = true }, enabled = enabled,
+                modifier = Modifier.size(TripSizes.minimumTouchTarget)
+            ) {
+                Icon(TripIcons.MoreVert, "기록 관리: " + moment.caption.take(24).ifBlank { "사진 기록" },
+                    tint = palette.textPrimary)
+            }
+            DropdownMenu(
+                expanded = expanded && enabled,
+                onDismissRequest = { expanded = false },
+                containerColor = palette.surface, tonalElevation = 0.dp, shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, palette.outline)
+            ) {
+                DropdownMenuItem(text = { Text("메모 수정") }, onClick = { begin(MomentAction.Edit) })
+                if (moment.photoUri != null) {
+                    DropdownMenuItem(text = { Text("사진 바꾸기") }, onClick = {
+                        expanded = false
+                        choosePhoto()
+                    })
+                    DropdownMenuItem(text = { Text("사진 연결 해제") }, onClick = { begin(MomentAction.Detach) })
+                }
+                DropdownMenuItem(text = { Text("기록 삭제", color = palette.error) },
+                    onClick = { begin(MomentAction.Delete) })
+            }
+        }
+    }
+    val active = action ?: return
+    val dismiss = { if (enabled) action = null }
+    val applyChange = {
+        if (enabled) save(active, text) { failure ->
+            problem = failure
+            if (failure == null) action = null
+        }
+    }
+    if (active == MomentAction.Delete) {
+        TripConfirmDialog(
+            title = "이 기록을 삭제할까요?",
+            message = problem ?: "방문 이력과 기기의 원본 사진은 남습니다. 이미 저장한 ZIP과 백업 파일은 바뀌지 않습니다.",
+            confirmLabel = "삭제", destructive = true, enabled = enabled,
+            onDismiss = dismiss, onConfirm = applyChange
+        )
+        return
+    }
+    val detach = active == MomentAction.Detach
+    val needsText = (detach || moment.photoUri == null) && text.isBlank()
+    val valid = !needsText && text.length <= 2_000
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(if (detach) "사진 연결 해제" else "기록 메모 수정") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+                if (detach) Text("원본 사진은 기기에 남고 이 기록에는 메모만 남습니다.")
+                TripTextField(
+                    value = text, onValueChange = { text = it; problem = null },
+                    label = "사진 설명·메모", enabled = enabled, singleLine = false,
+                    supportingText = when {
+                        needsText -> "메모를 입력하거나 더보기에서 기록 삭제를 선택하세요."
+                        text.length > 2_000 -> "메모는 2,000자까지 입력할 수 있어요."
+                        else -> "${text.length} / 2,000자"
+                    },
+                    isError = !valid
+                )
+                problem?.let { Text(it, color = palette.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = applyChange, enabled = valid && enabled) {
+                Text(if (detach) "연결 해제" else "저장")
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss, enabled = enabled) { Text("취소") } },
+        shape = MaterialTheme.shapes.large, containerColor = palette.surface
+    )
+}
+
 // Recheck existing records on entry without decoding or reading the whole photo again.
 @Composable
 private fun photoExceedsBackupLimit(source: String): Boolean {
@@ -424,7 +574,11 @@ private sealed interface TravelPhotoPreview {
 }
 
 @Composable
-internal fun TravelPhotoThumbnail(uris: List<String>, refresh: Int = 0) {
+internal fun TravelPhotoThumbnail(
+    uris: List<String>,
+    refresh: Int = 0,
+    onUnavailable: (@Composable () -> Unit)? = null
+) {
     val context = LocalContext.current
     val preview by key(uris, refresh) {
         produceState<TravelPhotoPreview>(TravelPhotoPreview.Loading, context) {
@@ -449,7 +603,11 @@ internal fun TravelPhotoThumbnail(uris: List<String>, refresh: Int = 0) {
     }
     when (val result = preview) {
         TravelPhotoPreview.Loading -> Text("사진을 불러오는 중입니다.")
-        TravelPhotoPreview.Unavailable -> Text("사진을 열 수 없습니다. 방문·사진 기록에서 원본을 다시 연결해 주세요.")
+        TravelPhotoPreview.Unavailable -> {
+            Text(if (onUnavailable == null) "사진을 열 수 없습니다. 방문·사진 기록에서 원본을 다시 연결해 주세요."
+                else "사진을 열 수 없습니다. 원본과 접근 권한을 확인해 주세요.")
+            onUnavailable?.invoke()
+        }
         is TravelPhotoPreview.Ready -> Image(
             bitmap = result.image, contentDescription = "여행 기록 사진",
             modifier = Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.small)

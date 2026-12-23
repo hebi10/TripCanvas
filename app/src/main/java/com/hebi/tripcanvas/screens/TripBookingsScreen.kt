@@ -1,6 +1,5 @@
 package com.hebi.tripcanvas.screens
 
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,12 +62,10 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private sealed interface BookingFileState {
     data class Loading(val bookingId: String) : BookingFileState
@@ -91,8 +88,9 @@ fun TripBookingsScreen(
     val reservations = remember(repository, tripId) { repository.observe(tripId) }
     var deleteTarget by remember { mutableStateOf<BookingEntity?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var checking by rememberSaveable(tripId) { mutableStateOf(false) }
     var fileState by remember(tripId) { mutableStateOf<BookingFileState?>(null) }
-    val busy = deleting || fileState != null
+    val busy = deleting || fileState != null || checking
     var error by remember { mutableStateOf<String?>(null) }
     var filter by rememberSaveable(tripId) { mutableStateOf("all") }
 
@@ -116,27 +114,16 @@ fun TripBookingsScreen(
                     BookingFileChoice.Missing -> failure("파일 연결이 변경됐습니다. 예약 편집에서 첨부를 확인해 주세요.")
                     BookingFileChoice.Choose -> BookingFileState.Picking(booking, latest)
                     is BookingFileChoice.Open -> {
-                        val file = choice.document
-                        // A viewer can launch even if our persisted read grant has expired.
-                        withContext(Dispatchers.IO) {
-                            val uri = Uri.parse(file.uriString)
-                            require(uri.scheme == "content" && !uri.authority.isNullOrBlank())
-                            requireNotNull(context.contentResolver.openInputStream(uri)).close()
-                        }
-                        if (lifecycle.currentState != Lifecycle.State.RESUMED) {
-                            null
-                        } else {
-                            val problem = openBookingFile(context, file)
-                            if (problem == null) BookingFileState.Viewing else failure(problem)
-                        }
+                        val problem = openBookingFile(context, choice.document, lifecycle)
+                        if (problem == null) BookingFileState.Viewing else failure(problem)
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
-                failure("파일 접근 권한이 만료됐습니다. 예약 편집에서 파일을 다시 첨부해 주세요.")
+                failure("파일 접근 권한이 만료됐습니다. 예약 편집에서 파일을 다시 연결해 주세요.")
             } catch (_: Exception) {
-                failure("원본 파일을 열지 못했습니다. 예약 편집에서 파일을 다시 첨부해 주세요.")
+                failure("원본 파일을 열지 못했습니다. 예약 편집에서 파일을 다시 연결해 주세요.")
             }
         }
     }
@@ -145,6 +132,11 @@ fun TripBookingsScreen(
         title = "예약 자료",
         contentSpacing = TripSpacing.sm,
         onBack = onBack,
+        trailingActions = {
+            TextButton(enabled = !busy, onClick = { checking = true }) {
+                Text("첨부 확인", color = TripDesign.palette.primaryAction)
+            }
+        },
         bottomAction = {
             TripPrimaryButton(label = "예약 추가", modifier = Modifier.fillMaxWidth(),
                 enabled = !busy, onClick = onCreate)
@@ -160,7 +152,7 @@ fun TripBookingsScreen(
             if (filtered.isEmpty()) {
                 TripEmptyState(
                     if (bookings.isEmpty()) "등록된 예약이 없습니다" else "선택한 유형의 예약이 없습니다",
-                    if (bookings.isEmpty()) "예약을 저장하면 PDF나 이미지를 첨부할 수 있어요."
+                    if (bookings.isEmpty()) "예약을 작성하면서 PDF나 이미지를 첨부할 수 있어요."
                     else "다른 유형을 선택하거나 새 예약을 추가해 주세요."
                 )
             }
@@ -181,6 +173,12 @@ fun TripBookingsScreen(
         if (error != null) {
             TripErrorState("예약 작업 오류", requireNotNull(error), onRetry = { error = null }, actionLabel = "닫기")
         }
+    }
+    if (checking) {
+        BookingFileCheckDialog(repository, tripId, onDismiss = { checking = false }, onEdit = {
+            checking = false
+            onEdit(it)
+        })
     }
     when (val state = fileState) {
         is BookingFileState.Picking -> BookingFilePicker(

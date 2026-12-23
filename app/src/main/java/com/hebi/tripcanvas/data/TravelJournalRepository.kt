@@ -50,6 +50,22 @@ class TravelJournalRepository(
         return dao.replaceMomentPhoto(tripId, momentId, photoUri) == 1
     }
 
+    suspend fun editMoment(
+        previous: TravelMomentEntity,
+        caption: String,
+        detachPhoto: Boolean = false
+    ): Boolean {
+        val photo = previous.photoUri.takeUnless { detachPhoto }
+        require(caption.length <= 2_000 && (photo != null || caption.isNotBlank()))
+        return dao.editMoment(
+            previous.tripId, previous.id, previous.caption, previous.photoUri, caption.trim(), photo
+        ) == 1
+    }
+
+    // A URI can also belong to a different moment or a restore checkpoint.
+    suspend fun deleteMoment(previous: TravelMomentEntity): Boolean =
+        dao.deleteMoment(previous.tripId, previous.id, previous.caption, previous.photoUri) == 1
+
     suspend fun updateVisitTime(tripId: String, visitId: String, visitAtUtcMillis: Long): Boolean =
         dao.updateVisitTime(tripId, visitId, visitAtUtcMillis) == 1
 
