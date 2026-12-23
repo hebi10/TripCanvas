@@ -1,6 +1,7 @@
 package com.hebi.tripcanvas.qa
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -118,14 +119,12 @@ class TripCanvas3BScreenTest {
                 capture("05-settlement-light")
                 awaitText("참가자별 지불·부담")
                 capture("05a-settlement-member-detail")
-                click("검토 완료로 표시", expectedAfter = "검토 완료")
-                awaitText("검토 완료 취소")
+                setReview(db, completed = true)
                 capture("06-settlement-confirmed")
-                click("검토 완료 취소", expectedAfter = "검토 완료로 표시")
+                setReview(db, completed = false)
                 awaitText("현지 → 민재")
                 assertFalse(device.hasObject(By.textStartsWith("검토 완료 시각 ")))
-                click("검토 완료로 표시", expectedAfter = "검토 완료")
-                awaitText("검토 완료 취소")
+                setReview(db, completed = true)
                 click("10.00 USD · 환율·분담 설정", expectedAfter = "환율 스냅샷")
                 awaitText("환율 스냅샷")
                 capture("07-expense-split")
@@ -345,6 +344,28 @@ class TripCanvas3BScreenTest {
         }
         click(label, expectedAfter = destination)
         if (isBooking) capture("07b-bookings-card-after-click")
+    }
+
+    private fun setReview(db: TripDatabase, completed: Boolean) {
+        val expected = if (completed) "검토 완료" else "검토 완료로 표시"
+        click(if (completed) "검토 완료로 표시" else "검토 완료 취소")
+        // During a Room write the same Compose node briefly says "처리 중".
+        // Refresh observations, never repeat a user action to force a transition.
+        val deadline = SystemClock.uptimeMillis() + 8_000
+        do {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                instrumentation.uiAutomation.clearCache()
+            }
+            if (device.wait(Until.hasObject(By.text(expected)), 500)) {
+                val saved = runBlocking { db.backupDao().snapshot().settlements }
+                assertEquals(if (completed) listOf("qa3b") else emptyList<String>(), saved.map { it.tripId })
+                if (completed) awaitText("검토 완료 취소")
+                return
+            }
+        } while (SystemClock.uptimeMillis() < deadline)
+        capture("99-review-failure")
+        device.dumpWindowHierarchy(File(output(), "99-review-hierarchy.xml"))
+        throw AssertionError("정산 검토 후 표시를 확인할 수 없습니다: $expected")
     }
 
     private fun click(text: String, expectedAfter: String? = null) {
