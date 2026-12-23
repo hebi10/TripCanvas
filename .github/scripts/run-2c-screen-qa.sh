@@ -16,9 +16,9 @@ if [[ "${JEJU_PREVIEW:-false}" == true ]]; then
   target+='#captureJejuJourney'
   minimum=11
 fi
-git rev-parse HEAD > qa-output/source-sha.txt
 ANDROID_QA_OUTPUT_DIR=qa-output bash .github/scripts/run-android-instrumentation.sh \
   "-Pandroid.testInstrumentationRunnerArguments.class=$target"
+git rev-parse HEAD > qa-output/source-sha.txt
 
 for screen in 01-summary 02-schedule 03-map 04-bookings 05-live 06-expenses 07-settlement 08-report; do
   test -s "qa-output/screenshots/qa/jeju-$screen.png"
