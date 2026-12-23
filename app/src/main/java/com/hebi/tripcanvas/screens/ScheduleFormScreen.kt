@@ -42,6 +42,7 @@ import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.ScheduleField
 import com.hebi.tripcanvas.domain.ScheduleInput
+import com.hebi.tripcanvas.domain.overnightGuidance
 import com.hebi.tripcanvas.domain.toInput
 import com.hebi.tripcanvas.domain.validateSchedule
 import com.hebi.tripcanvas.ui.TripPageFrame
@@ -206,7 +207,7 @@ fun ScheduleFormScreen(
                     onDateSelected = { input = input.copy(date = it); errors = errors - ScheduleField.Date }
                 )
                 Text(
-                    trip!!.startDate + " ~ " + trip!!.endDate + " · " + trip!!.timeZoneId,
+                    tripDateRange(trip!!.startDate, trip!!.endDate) + " · " + tripZoneLabel(trip!!.timeZoneId, input.date),
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textSecondary
                 )
@@ -224,6 +225,7 @@ fun ScheduleFormScreen(
                         }
                     )
                 }
+                val overnight = overnightGuidance(input, trip!!)
                 val startTimeField: @Composable (Modifier) -> Unit = { modifier ->
                     TripTextField(
                         modifier = modifier,
@@ -249,8 +251,8 @@ fun ScheduleFormScreen(
                         },
                         label = "종료 시각",
                         placeholder = "10:30",
-                        supportingText = errors[ScheduleField.EndTime],
-                        isError = errors.containsKey(ScheduleField.EndTime),
+                        supportingText = errors[ScheduleField.EndTime].takeIf { overnight == null },
+                        isError = overnight != null || errors.containsKey(ScheduleField.EndTime),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
                     )
                 }
@@ -266,6 +268,11 @@ fun ScheduleFormScreen(
                             endTimeField(Modifier.fillMaxWidth())
                         }
                     }
+                }
+                if (overnight != null) {
+                    Text(overnight, style = MaterialTheme.typography.bodyMedium, color = p.error)
+                    Text("시각 하나만 기록하려면 시작과 종료를 같게 입력하세요. 예) 23:30–23:30",
+                        style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                 }
                 val selectedPlace = places.firstOrNull { it.id == input.placeId }
                 TripSectionHeading(

@@ -39,6 +39,17 @@ data class ScheduleValidation(
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
     .withResolverStyle(ResolverStyle.STRICT)
 
+private fun parseClock(value: String) =
+    runCatching { LocalTime.parse(value.trim(), clockFormat) }.getOrNull()
+
+fun overnightGuidance(input: ScheduleInput, trip: TripEntity): String? {
+    val start = parseClock(input.startTime) ?: return null
+    val end = parseClock(input.endTime) ?: return null
+    if (!end.isBefore(start)) return null
+    val period = if (input.date == trip.endDate) " 마지막 날이라면 여행 기간을 먼저 늘려 주세요." else ""
+    return "종료 시각이 시작보다 빨라요. 자정을 넘으면 출발 $start, 다음 날 도착 $end 두 일정으로 나눠 주세요.$period"
+}
+
 fun validateSchedule(input: ScheduleInput, trip: TripEntity): ScheduleValidation {
     val title = input.title.trim()
     val date = input.date.trim()
@@ -60,18 +71,12 @@ fun validateSchedule(input: ScheduleInput, trip: TripEntity): ScheduleValidation
     }
 
     val bothEmpty = startText.isEmpty() && endText.isEmpty()
-    val parsedStart = startText.takeIf { it.isNotBlank() }?.let {
-        runCatching { LocalTime.parse(it, clockFormat) }.getOrNull()
-    }
-    val parsedEnd = endText.takeIf { it.isNotBlank() }?.let {
-        runCatching { LocalTime.parse(it, clockFormat) }.getOrNull()
-    }
+    val parsedStart = parseClock(startText)
+    val parsedEnd = parseClock(endText)
     if (!bothEmpty) {
         if (parsedStart == null) errors[ScheduleField.StartTime] = "시작 시각을 00:00~23:59로 입력해 주세요."
         if (parsedEnd == null) errors[ScheduleField.EndTime] = "종료 시각을 00:00~23:59로 입력해 주세요."
-        if (parsedStart != null && parsedEnd != null && parsedEnd.isBefore(parsedStart)) {
-            errors[ScheduleField.EndTime] = "종료 시각은 시작 시각보다 빠를 수 없습니다."
-        }
+        overnightGuidance(input, trip)?.let { errors[ScheduleField.EndTime] = it }
     }
     return ScheduleValidation(
         normalized = if (errors.isEmpty()) ValidSchedule(

@@ -40,6 +40,19 @@ class ScheduleRulesTest {
         assertTrue(result.errors.containsKey(ScheduleField.EndTime))
     }
 
+    @Test fun overnightFlightKeepsBothTimesAndExplainsHowToEnterSeparateEvents() {
+        val flight = valid.copy(title = "야간 항공편", startTime = "23:30", endTime = "01:30")
+        val result = validateSchedule(flight, trip)
+        assertEquals(null, result.normalized)
+        val hint = result.errors.getValue(ScheduleField.EndTime)
+        assertTrue(hint.contains("다음 날"))
+        assertTrue(hint.contains("23:30") && hint.contains("01:30"))
+        val lastDay = validateSchedule(flight.copy(date = trip.endDate), trip)
+        assertTrue(lastDay.errors.getValue(ScheduleField.EndTime).contains("여행 기간"))
+        assertTrue(validateSchedule(flight.copy(endTime = "23:30"), trip).errors.isEmpty())
+        assertTrue(validateSchedule(flight.copy(date = "2026-11-12", startTime = "01:30"), trip).errors.isEmpty())
+    }
+
     @Test fun blocksPartialOrMalformedTimes() {
         val result = validateSchedule(valid.copy(endTime = ""), trip)
         assertTrue(result.errors.containsKey(ScheduleField.EndTime))

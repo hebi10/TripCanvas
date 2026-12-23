@@ -26,6 +26,7 @@ import com.hebi.tripcanvas.data.route.isFreshRouteEstimate
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
+import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
@@ -46,12 +47,49 @@ import kotlinx.coroutines.launch
 internal fun TripRouteComparisonPanel(
     selectedDate: String,
     schedules: List<ItineraryItemEntity>,
-    savedPlaces: List<PlaceEntity>
+    savedPlaces: List<PlaceEntity>,
+    onSelectDate: () -> Unit,
+    onTimeline: (() -> Unit)?,
+    onPlace: (String) -> Unit
 ) {
     val palette = TripDesign.palette
     val legs = tripRouteLegsForDate(schedules, savedPlaces, selectedDate)
     val places = remember(savedPlaces) { savedPlaces.associateBy { it.id } }
     val provider = remember { ConfiguredTripRouteProvider.fromBuildConfig() }
+    if (provider == null || legs.isEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+            TripSectionHeading(
+                title = "이동 구간",
+                supportingText = when {
+                    selectedDate == "all" -> "날짜를 고르면 그날 방문할 장소를 순서대로 볼 수 있어요."
+                    legs.isEmpty() -> "일정에 장소를 두 곳 이상 연결하면 이동 순서가 표시됩니다."
+                    else -> "일정 순서만 표시합니다. 거리와 시간은 제공되지 않습니다."
+                }
+            )
+            when {
+                selectedDate == "all" -> TripSecondaryButton(label = "날짜 선택", onClick = onSelectDate)
+                legs.isEmpty() -> onTimeline?.let {
+                    TripSecondaryButton(label = "일정 보기", onClick = it)
+                }
+                else -> {
+                    Text(tripDateLabel(selectedDate), style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary)
+                    legs.forEach { leg ->
+                        Text(leg.fromName + " → " + leg.toName,
+                            style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                    }
+                    legs.flatMap { listOf(it.fromPlaceId, it.toPlaceId) }.distinct()
+                        .mapNotNull { places[it] }.filterNot { it.hasMapCoordinates() }
+                        .forEach { place ->
+                            TextButton(onClick = { onPlace(place.id) }) {
+                                Text("위치 미지정 · " + place.name, color = palette.primaryAction)
+                            }
+                        }
+                }
+            }
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     var selectedMode by rememberSaveable { mutableStateOf(TripRouteMode.DRIVING.name) }
     val mode = TripRouteMode.valueOf(selectedMode)
@@ -91,7 +129,7 @@ internal fun TripRouteComparisonPanel(
                     val key = legKey(leg)
                     val from = places[leg.fromPlaceId]
                     val to = places[leg.toPlaceId]
-                    if (provider != null && from != null && to != null) {
+                    if (from != null && to != null) {
                         requesting = key
                         failed = null
                         results.remove(key)
@@ -120,9 +158,7 @@ internal fun TripRouteComparisonPanel(
     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
         TripSectionHeading(
             title = "이동 경로 비교",
-            supportingText = if (provider == null) {
-                "저장된 일정 순서로 구간을 표시합니다. 현재 이동 거리와 소요 시간은 제공되지 않습니다."
-            } else "저장된 일정 순서대로 구간을 확인합니다. 경로 조회는 선택한 구간에서만 수행합니다."
+            supportingText = "선택한 구간만 조회합니다. 일정 순서는 바뀌지 않습니다."
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
@@ -141,66 +177,49 @@ internal fun TripRouteComparisonPanel(
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary
         )
-        when {
-            selectedDate == "all" -> Text(
-                "이동을 비교할 여행 날짜를 선택해 주세요.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary
-            )
-            legs.isEmpty() -> Text(
-                "비교할 연결 장소가 2곳 이상 필요합니다.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary
-            )
-            else -> legs.forEachIndexed { index, leg ->
-                val key = legKey(leg)
-                val estimate = results[key]
-                TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(TripSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                    ) {
-                        Text(
-                            "이동 구간 " + (index + 1),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary
+        legs.forEachIndexed { index, leg ->
+            val key = legKey(leg)
+            val estimate = results[key]
+            TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(TripSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                ) {
+                    Text(
+                        "이동 구간 " + (index + 1),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary
+                    )
+                    Text(
+                        leg.fromName + " → " + leg.toName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        when {
+                            estimate != null -> formatRouteEstimate(estimate)
+                            leg.availability == TripRouteAvailability.COORDINATES_MISSING ->
+                                "좌표 없는 장소 포함 · 거리·예상 시간 조회 불가"
+                            requesting == key -> "실제 이동 경로를 확인하는 중입니다."
+                            failed == key -> "경로 조회 불가 · 네트워크·지원 교통수단·요청 한도를 확인해 주세요."
+                            else -> "조회 전 · 실제 공급자가 제공한 값만 표시합니다."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                    if (leg.availability != TripRouteAvailability.COORDINATES_MISSING) {
+                        TripPrimaryButton(
+                            label = if (requesting == key) "조회 중" else "경로 조회",
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = requesting == null,
+                            onClick = { if (requesting == null) selectedLeg = leg }
                         )
-                        Text(
-                            leg.fromName + " → " + leg.toName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            when {
-                                estimate != null -> formatRouteEstimate(estimate)
-                                leg.availability == TripRouteAvailability.COORDINATES_MISSING ->
-                                    "좌표 없는 장소 포함 · 거리·예상 시간 조회 불가"
-                                provider == null ->
-                                    mode.label + " 경로 제공자 연결 전 · 거리·예상 시간 조회 불가"
-                                requesting == key -> "실제 이동 경로를 확인하는 중입니다."
-                                failed == key -> "경로 조회 불가 · 네트워크·지원 교통수단·요청 한도를 확인해 주세요."
-                                else -> "조회 전 · 실제 공급자가 제공한 값만 표시합니다."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
-                        )
-                        if (provider != null &&
-                            leg.availability != TripRouteAvailability.COORDINATES_MISSING
-                        ) {
-                            TripPrimaryButton(
-                                label = if (requesting == key) "조회 중" else "경로 조회",
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = requesting == null,
-                                onClick = { if (requesting == null) selectedLeg = leg }
-                            )
-                        }
                     }
                 }
             }
         }
         Text(
-            "실제 경로 공급자가 확인되지 않으면 거리·시간을 추정해서 표시하지 않습니다. " +
-                "조회 결과는 일시적으로만 보관하며 기존 일정의 순서는 바뀌지 않습니다.",
+            "조회 결과는 잠시만 보관합니다.",
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary
         )
