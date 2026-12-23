@@ -1,11 +1,13 @@
 package com.hebi.tripcanvas.qa
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -112,11 +114,16 @@ internal class JejuJourneyCapture(
             save("jeju-02-schedule")
             open("지도 보기", "여행 지도", true)
             open("전체", "장소 4 · 지도 핀 4")
-            // MapLibre finishes tile rendering outside the Compose idle loop.
-            assertTrue(device.wait(Until.gone(By.text("지도를 불러오는 중입니다.")), 15000))
-            SystemClock.sleep(1200)
-            assertFalse(device.hasObject(By.textStartsWith("지도를 불러오지 못했습니다")))
-            assertFalse(device.hasObject(By.textStartsWith("지도 로딩이 지연되고 있습니다")))
+            // Loading, failure and attribution share one text node. Only the ready
+            // state starts with attribution, after MapLibre renders background tiles.
+            val ready = By.textStartsWith("지도: OpenFreeMap")
+            val deadline = SystemClock.uptimeMillis() + 30_000
+            while (!device.wait(Until.hasObject(ready), 2_000) && SystemClock.uptimeMillis() < deadline) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+                }
+            }
+            assertTrue("Map background has not rendered", device.hasObject(ready))
             save("jeju-03-map")
             attachCapture("jeju-03-map", "제주 여행 지도.png")
             open("보관함 열기", "여행 준비", true)
@@ -126,7 +133,9 @@ internal class JejuJourneyCapture(
             assertFalse(device.hasObject(By.textContains("PRIVATE-JEJU")) ||
                 device.hasObject(By.descContains("PRIVATE-JEJU")))
             save("jeju-04-bookings")
+            open("교통", "선택한 유형의 예약이 없습니다")
             attachCapture("jeju-02-schedule", "둘째 날 일정.png")
+            open("전체", "첨부 2개")
             visible("첨부 선택")
             open("첨부 선택", "첨부파일 선택")
             open("취소", "첨부 2개")
