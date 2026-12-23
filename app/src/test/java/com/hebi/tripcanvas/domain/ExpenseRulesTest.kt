@@ -52,10 +52,10 @@ class ExpenseRulesTest {
 
     @Test fun warnsOnlyWhenExistingAllocationIsAffected() {
         val current = expense("one", "10", "USD").copy(payerParticipantId = "a")
-        fun needs(input: ExpenseInput) = current.requiresAllocationReset(requireNotNull(validateExpense(input).valid))
+        fun needs(input: ExpenseInput) = current.requiresAllocationReview(requireNotNull(validateExpense(input).valid))
         assertTrue(!needs(input("10.00").copy(note = "memo")))
         assertTrue(needs(input("11")))
         assertTrue(needs(input("10").copy(currencyCode = "EUR")))
-        assertTrue(!current.copy(payerParticipantId = null).requiresAllocationReset(requireNotNull(validateExpense(input("11")).valid)))
+        assertTrue(!current.copy(payerParticipantId = null).requiresAllocationReview(requireNotNull(validateExpense(input("11")).valid)))
     }
 }

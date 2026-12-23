@@ -13,6 +13,7 @@ import com.hebi.tripcanvas.data.TripFinanceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.backup.TripBackupCodec
 import com.hebi.tripcanvas.domain.ExpenseInput
+import com.hebi.tripcanvas.domain.ExpenseRevision
 import com.hebi.tripcanvas.domain.SplitMode
 import com.hebi.tripcanvas.domain.calculateSettlement
 import com.hebi.tripcanvas.domain.toInput
@@ -68,21 +69,81 @@ class TripFinanceBookingIntegrationTest {
             assertTrue(runCatching { expense.save("trip", revised, id) }.isFailure)
             assertEquals(row, db.expenseDao().find("trip", id))
             assertEquals(split, db.financeDao().observeExpenseShares(id).first())
+            val previous = expense.review(row)
             expense.save("trip", revised.copy(amount = "10.00", note = "메모"), id)
             assertEquals(split, db.financeDao().observeExpenseShares(id).first())
-            assertTrue(runCatching { expense.save("trip", revised, id, resetApprovedFor = row) }.isFailure)
+            val stale = ExpenseRevision(previous, "1320", "2026-11-10")
+            assertTrue(runCatching { expense.save("trip", revised, id, stale) }.isFailure)
             val current = requireNotNull(db.expenseDao().find("trip", id))
-            expense.save("trip", revised, id, resetApprovedFor = current)
-            assertTrue(db.financeDao().observeExpenseShares(id).first().isEmpty())
-            assertNull(db.expenseDao().find("trip", id)?.rateToBaseDecimal)
-            assertNull(db.expenseDao().find("trip", id)?.payerParticipantId)
+            expense.save("trip", revised, id, stale.copy(source = expense.review(current)))
+            assertEquals(listOf(7260L, 7260L), db.financeDao().getExpenseShares(id).map { it.amountMinor })
+            assertEquals("1320", db.expenseDao().find("trip", id)?.rateToBaseDecimal)
+            assertEquals(first, db.expenseDao().find("trip", id)?.payerParticipantId)
             val updated = calculateSettlement(
                 "KRW", participants, db.expenseDao().observeForTrip("trip").first(),
                 db.financeDao().observeTripShares("trip").first()
             )
-            assertFalse(updated.readyToConfirm)
+            assertTrue(updated.readyToConfirm)
             assertFalse(updated.fingerprint == confirmed?.fingerprint)
-            assertTrue(runCatching { finance.deleteParticipant("trip", first) }.isSuccess)
+            assertEquals(confirmed, db.financeDao().currentConfirmation("trip"))
+            assertNull(finance.currentPreview("trip"))
+            assertTrue(runCatching { finance.deleteParticipant("trip", first) }.isFailure)
+            TripBackupCodec.validate(db.backupDao().snapshot())
+        } finally { db.close() }
+    }
+
+    @Test
+    fun rateChangeKeepsPayerRecalculatesAndNeverPartiallySaves() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, TripDatabase::class.java).build()
+        try {
+            db.tripDao().insert(trip("trip"))
+            val finance = TripFinanceRepository(db.financeDao(), db.expenseDao())
+            val expenses = ExpenseRepository(db.expenseDao(), db.tripDao(), db.placeDao())
+            val a = finance.addParticipant("trip", "A")
+            val b = finance.addParticipant("trip", "B")
+            val day = "2026-11-11"
+            val input = ExpenseInput(amount = "12.50", currencyCode = "USD", date = day, time = "09:30")
+            val id = expenses.save("trip", input)
+            finance.saveAllocation("trip", id, a, "1350", day, SplitMode.EQUAL, listOf(a to "", b to ""))
+            finance.confirm("trip")
+            val old = requireNotNull(finance.currentPreview("trip"))
+            val original = db.expenseDao().readReview("trip", id)
+            assertEquals(listOf(8438L, 8437L), original.shares.map { it.amountMinor })
+            finance.saveRate("trip", id, "1400", day)
+            assertNull(finance.currentPreview("trip"))
+            val next = db.expenseDao().readReview("trip", id)
+            assertEquals(a, next.expense.payerParticipantId)
+            assertEquals(listOf(8750L, 8750L), next.shares.map { it.amountMinor })
+            assertTrue(runCatching { finance.saveRate("trip", id, "1410", day, expected = original) }.isFailure)
+            finance.confirm("trip")
+            val revised = requireNotNull(finance.currentPreview("trip"))
+            assertFalse(old == revised)
+            assertEquals(8750L, revised.summary.transfers.single().amountMinor)
+            finance.revokeConfirmation("trip")
+            assertNull(finance.currentPreview("trip"))
+            finance.saveAllocation("trip", id, a, "1350", day, SplitMode.AMOUNT, listOf(a to "8375", b to "8500"))
+            val before = db.backupDao().snapshot()
+            assertTrue(runCatching { finance.saveRate("trip", id, "1400", day) }.isFailure)
+            assertEquals(before, db.backupDao().snapshot())
+            finance.saveRate("trip", id, "1400", day, adjustments = mapOf(a to "9000", b to "8500"))
+            assertEquals(9000L, db.financeDao().getExpenseShares(id).first { it.participantId == a }.amountMinor)
+            finance.saveAllocation("trip", id, a, "1350", day, SplitMode.PERCENT, listOf(a to "60", b to "40"))
+            finance.saveRate("trip", id, "1400", day)
+            val ratio = db.expenseDao().readReview("trip", id)
+            assertEquals(mapOf(a to 10500L, b to 7000L), ratio.shares.associate { it.participantId to it.amountMinor })
+            assertEquals(mapOf(a to "60", b to "40"), ratio.inputs())
+            val toBase = input.copy(amount = "18000", currencyCode = "KRW")
+            expenses.save("trip", toBase, id, ExpenseRevision(ratio, "", ""))
+            val domestic = db.expenseDao().readReview("trip", id)
+            assertNull(domestic.expense.rateToBaseDecimal)
+            assertNull(domestic.expense.rateDate)
+            assertEquals(a, domestic.expense.payerParticipantId)
+            assertTrue(runCatching {
+                expenses.save("trip", input, id, ExpenseRevision(domestic, "", ""))
+            }.isFailure)
+            assertEquals(domestic, db.expenseDao().readReview("trip", id))
+            val saved = db.backupDao().snapshot()
+            assertEquals(saved, TripBackupCodec.decode(TripBackupCodec.encode(saved)))
         } finally { db.close() }
     }
 

@@ -184,6 +184,11 @@ fun ExpenseListScreen(
                             .filter { it.exceedsSettlementRange(totals.baseCurrency) }
                             .map { it.id }.toSet()
                     }
+                    val excluded = remember(result.expenses, totals) {
+                        if (totals.unconvertedByCurrency.isEmpty()) 0 else result.expenses.count {
+                            convertedMinor(it, totals.baseCurrency, it.rateToBaseDecimal) == null
+                        }
+                    }
                     val savedBudget = budget
                     val activeBudget = savedBudget?.takeIf { it.currencyCode == current.currencyCode }
                     val remaining = activeBudget?.let {
@@ -238,7 +243,12 @@ fun ExpenseListScreen(
                                 verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                             ) {
                                 ExpenseSummaryMetric("지출 합계", spentValue)
-                                ExpenseSummaryMetric("잔액", remainingValue, warning = remaining?.signum() == -1)
+                                ExpenseSummaryMetric("잔액", remainingValue, warning = remaining?.signum() == -1,
+                                    notice = when {
+                                        excluded == 0 -> null
+                                        outsideRange.isEmpty() -> "미환산 ${excluded}건 별도"
+                                        else -> "합계 제외 ${excluded}건"
+                                    })
                             }
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -428,15 +438,15 @@ fun ExpenseListScreen(
 private fun ExpenseSummaryMetric(
     label: String,
     value: String,
-    warning: Boolean = false
+    warning: Boolean = false,
+    notice: String? = null
 ) {
     val p = TripDesign.palette
     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = p.textSecondary
-        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+            if (notice != null) Text(notice, style = MaterialTheme.typography.labelMedium, color = p.warning)
+        }
         Text(
             value,
             style = MaterialTheme.typography.titleMedium,

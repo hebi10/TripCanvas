@@ -39,6 +39,7 @@ import com.hebi.tripcanvas.domain.SettlementSummary
 import com.hebi.tripcanvas.domain.calculateSettlement
 import com.hebi.tripcanvas.domain.convertedMinor
 import com.hebi.tripcanvas.domain.displayMinor
+import com.hebi.tripcanvas.domain.settlementPreview
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.Instant
 import java.time.ZoneId
@@ -294,6 +295,9 @@ fun TripSettlementScreen(
                         "검토 완료 시각 " + settlementReviewTimeLabel(savedReview.confirmedAtMillis, current.timeZoneId),
                         style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary
                     )
+                }
+                settlementPreview(current, report, savedReview)?.let { preview ->
+                    SettlementSharing(tripId, finance, preview, enabled = !busy)
                 }
                 TripSecondaryButton(
                     label = "검토 완료 취소",

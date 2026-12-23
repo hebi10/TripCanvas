@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.hebi.tripcanvas.domain.ExpenseReview
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
@@ -28,11 +29,35 @@ interface ExpenseDao {
     @Query("DELETE FROM expense_shares WHERE expenseId = :expenseId")
     suspend fun clearExpenseShares(expenseId: String)
 
+    @Query("SELECT * FROM expense_shares WHERE expenseId = :id ORDER BY participantId")
+    suspend fun readShares(id: String): List<ExpenseShareEntity>
+
+    @Query("SELECT * FROM trip_participants WHERE tripId = :tripId ORDER BY createdAtMillis,id")
+    suspend fun readParticipants(tripId: String): List<TripParticipantEntity>
+
+    @Insert
+    suspend fun insertRevisedShares(shares: List<ExpenseShareEntity>)
+
     @Transaction
-    suspend fun updateCurrent(previous: ExpenseEntity, item: ExpenseEntity, resetAllocation: Boolean): Int {
+    suspend fun readReview(tripId: String, id: String): ExpenseReview =
+        ExpenseReview(
+            requireNotNull(find(tripId, id)), requireNotNull(tripCurrency(tripId)),
+            readShares(id), readParticipants(tripId)
+        )
+
+    @Transaction
+    suspend fun updateCurrent(
+        previous: ExpenseEntity, item: ExpenseEntity, review: ExpenseReview?, revisedShares: List<ExpenseShareEntity>
+    ): Int {
         check(find(item.tripId, item.id) == previous) { "Expense changed while saving" }
+        if (review != null) {
+            check(review == readReview(item.tripId, item.id)) { "지출 또는 분담 정보가 변경되었습니다. 다시 확인해 주세요." }
+        }
         val changed = update(item)
-        if (changed == 1 && resetAllocation) clearExpenseShares(item.id)
+        if (changed == 1 && review != null && review.shares != revisedShares) {
+            clearExpenseShares(item.id)
+            if (revisedShares.isNotEmpty()) insertRevisedShares(revisedShares)
+        }
         return changed
     }
 

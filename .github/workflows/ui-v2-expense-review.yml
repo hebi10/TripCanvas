@@ -64,7 +64,7 @@ jobs:
           script: bash .github/scripts/run-design-evidence-qa.sh .github/scripts/run-design-expense-qa.sh 1080x2400 420
       - name: Require new expense and split evidence
         run: |
-          for name in f01-split-preview-light f02-rate-reset-confirm f03-rate-reset-cancel f04-expense-form-light f05-expense-form-dark-font160 f06-ocr-before-selection f07-ocr-candidate-dialog f08-ocr-cancel-preserved f09-ocr-applied-unsaved f10-ocr-expense-saved; do
+          for name in f01-split-preview-light f02-rate-recalculate-confirm f03-rate-recalculate-cancel f04-expense-form-light f05-expense-form-dark-font160 f06-ocr-before-selection f07-ocr-candidate-dialog f08-ocr-cancel-preserved f09-ocr-applied-unsaved f10-ocr-expense-saved f11-settlement-share-preview f12-rate-adjust-difference; do
             test -s "qa-output/screenshots/qa3b/$name.png" || { echo "Missing expense evidence: $name"; exit 1; }
           done
       - name: Preserve raw evidence

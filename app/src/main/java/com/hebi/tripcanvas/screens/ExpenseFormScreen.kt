@@ -67,7 +67,9 @@ import com.hebi.tripcanvas.domain.ExpenseField
 import com.hebi.tripcanvas.domain.ExpenseInput
 import com.hebi.tripcanvas.domain.ocr.ReceiptSuggestion
 import com.hebi.tripcanvas.domain.ocr.ReceiptSuggestionParser
-import com.hebi.tripcanvas.domain.requiresAllocationReset
+import com.hebi.tripcanvas.domain.ExpenseReview
+import com.hebi.tripcanvas.domain.ExpenseRevision
+import com.hebi.tripcanvas.domain.requiresAllocationReview
 import com.hebi.tripcanvas.domain.toInput
 import com.hebi.tripcanvas.domain.validateExpense
 import com.hebi.tripcanvas.ui.TripPageFrame
@@ -173,17 +175,20 @@ fun ExpenseFormScreen(
     var showDelete by remember { mutableStateOf(false) }
     var deleteFailed by remember { mutableStateOf(false) }
 
-    var pendingReset by remember(tripId, itemId) { mutableStateOf<Pair<ExpenseEntity, ExpenseInput>?>(null) }
+    var pendingReview by remember(tripId, itemId) { mutableStateOf<Pair<ExpenseReview, ExpenseInput>?>(null) }
 
-    fun saveExpense(submitted: ExpenseInput, approved: ExpenseEntity? = null) {
+    fun saveExpense(submitted: ExpenseInput, revision: ExpenseRevision? = null, viewSplit: Boolean = false) {
         if (saving) return
         saving = true
         failed = false
         scope.launch {
             try {
                 // Keep the action locked until this route leaves composition after a successful save.
-                val id = repository.save(tripId, submitted, itemId, resetApprovedFor = approved)
-                if (approved == null) onSaved() else onReallocate(id)
+                val id = repository.save(tripId, submitted, itemId, revision)
+                revision?.source?.mode?.let { mode ->
+                    android.widget.Toast.makeText(context, "기존 ${mode.label} 분담을 유지했어요.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                if (viewSplit) onReallocate(id) else onSaved()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -243,7 +248,22 @@ fun ExpenseFormScreen(
                 }
                 invalidSubmit++
             }
-            original != null && original.requiresAllocationReset(next) -> pendingReset = original to input
+            original != null && initialInput != original.toInput() -> failed = true
+            original != null && original.requiresAllocationReview(next) -> {
+                val submitted = input
+                saving = true
+                scope.launch {
+                    try {
+                        pendingReview = repository.review(original) to submitted
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failed = true
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
             else -> saveExpense(input)
         }
     }
@@ -446,7 +466,7 @@ fun ExpenseFormScreen(
                 if (failed) {
                     TripErrorState(
                         title = "지출을 저장하지 못했습니다",
-                        description = "입력은 유지됩니다. 저장소 또는 장소 연결을 확인해 주세요."
+                        description = "입력은 유지됩니다. 기존 내역이 변경되었거나 저장할 수 없습니다. 지출과 분담을 다시 확인해 주세요."
                     )
                 }
                 if (itemId != null) {
@@ -460,18 +480,23 @@ fun ExpenseFormScreen(
             }
         }
     }
-    pendingReset?.let { (source, submitted) ->
-        TripConfirmDialog(
-            title = "정산 정보 초기화",
-            message = "금액 또는 통화를 변경하면 이 지출의 결제자·환율·분담 내역이 초기화됩니다. 저장 후 환율과 분담을 다시 설정해 주세요.",
-            confirmLabel = "변경 후 재설정",
-            destructive = true,
-            enabled = !saving,
-            onConfirm = {
-                pendingReset = null
-                saveExpense(submitted, source)
-            },
-            onDismiss = { pendingReset = null }
+    pendingReview?.let { (review, submitted) ->
+        val valid = requireNotNull(validateExpense(submitted).valid)
+        val next = review.expense.copy(
+            amountDecimal = valid.amountDecimal, currencyCode = valid.currencyCode,
+            occurredAtLocal = valid.occurredAtLocal
+        )
+        ExpenseReviewDialog(
+            source = review, next = next,
+            initialRate = review.expense.rateToBaseDecimal.orEmpty(),
+            initialDate = review.expense.rateDate ?: next.occurredAtLocal.substringBefore("T"),
+            saving = saving,
+            onCancel = { pendingReview = null },
+            allowSplitNavigation = true,
+            onSave = { revision, view ->
+                pendingReview = null
+                saveExpense(submitted, revision, view)
+            }
         )
     }
     receiptSuggestion?.let { suggestion ->

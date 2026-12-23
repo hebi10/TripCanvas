@@ -31,6 +31,13 @@ count=$(find qa-output/screenshots -type f -name '*.png' | wc -l | tr -d ' ')
 echo "Captured actual Android PNGs: $count"
 cat qa-output/files.txt
 
+# Keep the screen-test verdict independent of the Room and content-provider checks.
+adb shell am instrument -w \
+  -e class com.hebi.tripcanvas.data.local.TripFinanceBookingIntegrationTest,com.hebi.tripcanvas.data.local.JournalBookingChangesTest \
+  com.hebi.tripcanvas.test/androidx.test.runner.AndroidJUnitRunner \
+  | tee qa-output/finance-journal-instrumentation.txt
+grep -Eq 'OK \(([9]|[1-9][0-9]+) tests\)' qa-output/finance-journal-instrumentation.txt
+
 if [ "$status" -ne 0 ]; then exit "$status"; fi
 if ! grep -q 'OK (1 test)' qa-output/instrumentation.txt; then exit 1; fi
 if [ "$count" -lt 13 ]; then echo "Missing 3-B Android screen captures"; exit 1; fi
