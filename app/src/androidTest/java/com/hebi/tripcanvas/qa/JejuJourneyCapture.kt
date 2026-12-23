@@ -68,6 +68,9 @@ internal class JejuJourneyCapture(
         assertTrue("Unavailable action $label", control.isEnabled && !control.visibleBounds.isEmpty)
         control.click()
         device.waitForIdle()
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+        }
         visible(marker)
     }
 
@@ -288,8 +291,8 @@ internal class JejuJourneyCapture(
             open(title, "여행 요약")
             open("경비·정산 열기", "KRW 200,000", true)
             open("동행자 정산 보기", "현지 → 민재", true)
-            fixedAction("검토 완료로 표시", "검토 완료")
-            reveal("정산 요약 보기")
+            fixedAction("검토 완료로 표시", "정산 요약 보기")
+            visible("검토 완료 취소")
             open("정산 요약 보기", "정산 요약")
             visible("공유")
             visible("복사")
