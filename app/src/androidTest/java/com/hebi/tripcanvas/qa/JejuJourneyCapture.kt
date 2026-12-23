@@ -96,6 +96,7 @@ internal class JejuJourneyCapture(
     }
 
     fun capture() {
+        val comparison = runBlocking { database.backupDao().snapshot() }
         val data = journey()
         stage("07T10:00", data.copy(expenses = data.expenses.take(1), shares = data.shares.take(2))) {
             visible("출발 7일 전")
@@ -164,6 +165,10 @@ internal class JejuJourneyCapture(
             visible("KRW 100,000 남음")
             visible("+ 지출 추가")
             save("jeju-06-expenses")
+            val add = requireNotNull(device.findObject(By.text("+ 지출 추가"))).visibleBounds
+            val stay = requireNotNull(device.findObject(By.text("KRW 120,000"))).visibleBounds
+            assertTrue("The next visible price needs space above the add button",
+                stay.height() > 0 && stay.bottom + 8 * context.resources.displayMetrics.density <= add.top)
             open("동행자 정산 보기", "현지 → 민재", true)
             visible("KRW 50,000")
             visible("검토 완료로 표시")
@@ -187,6 +192,24 @@ internal class JejuJourneyCapture(
                 val bounds = requireNotNull(device.findObject(By.text(label))) { "Missing expense $label" }.visibleBounds
                 assertTrue("Expense $label hidden by add action", bounds.height() > 0 && bounds.bottom <= button.top)
             }
+        }
+        // Reuse the original 2-C fixture for before/after measurements. The
+        // four-expense journey above remains independent of this two-item case.
+        stage("17T10:00", comparison) {
+            open(title, "여행 요약")
+            open("일정·지도 열기", "여행 일정", true)
+            open("11/20 금", "공항 도착")
+            visible("+ 일정 추가")
+            save("compare-03-schedule")
+            open("지도 보기", "장소 1 · 지도 핀 1", true)
+            open("11/21 토", "장소 0 · 지도 핀 0")
+            open("전체", "장소 1 · 지도 핀 1")
+            open("타임라인 보기", "11월 21일 · 토요일", true)
+            visible("이 날짜에는 일정이 없습니다")
+            open("경비·정산 열기", "KRW 287,500 남음", true)
+            visible("USD 12.50 · 1건 합계 제외 · 환율 입력")
+            visible("+ 지출 추가")
+            save("compare-07-expenses")
         }
     }
 

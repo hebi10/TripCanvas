@@ -154,7 +154,7 @@ fun ExpenseListScreen(
                 secondSelected = false, onFirst = {}, onSecond = onSettlement
             )
         },
-        contentSpacing = TripSpacing.sm,
+        contentSpacing = TripSpacing.xs,
         floatingAction = {
             TripPrimaryButton(label = "+ 지출 추가",
                 enabled = trip != null && state is ExpenseListState.Ready && !working, onClick = onNew)

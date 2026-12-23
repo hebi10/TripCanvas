@@ -87,3 +87,7 @@ jobs:
           path: qa-output/
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Run Android lint once for the focused UI review
+        if: github.event_name == 'workflow_dispatch' && inputs.jeju_preview && matrix.device == 'phone'
+        run: ./gradlew :app:lintDebug --console=plain

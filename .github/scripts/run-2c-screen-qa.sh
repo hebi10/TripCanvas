@@ -14,7 +14,7 @@ target=com.hebi.tripcanvas.qa.TripCanvas2CScreenshotTest
 minimum=27
 if [[ "${JEJU_PREVIEW:-false}" == true ]]; then
   target+='#captureJejuJourney'
-  minimum=11
+  minimum=13
 fi
 ANDROID_QA_OUTPUT_DIR=qa-output bash .github/scripts/run-android-instrumentation.sh \
   "-Pandroid.testInstrumentationRunnerArguments.class=$target"
@@ -22,6 +22,9 @@ git rev-parse HEAD > qa-output/source-sha.txt
 
 for screen in 01-summary 02-schedule 03-map 04-bookings 05-live 06-expenses 07-settlement 08-report; do
   test -s "qa-output/screenshots/qa/jeju-$screen.png"
+done
+for screen in review-01-home review-05-checklist review-07-pending compare-03-schedule compare-07-expenses; do
+  test -s "qa-output/screenshots/qa/$screen.png"
 done
 
 find qa-output -type f -print | sort > qa-output/files.txt
