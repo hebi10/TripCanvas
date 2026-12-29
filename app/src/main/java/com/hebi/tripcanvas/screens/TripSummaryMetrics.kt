@@ -97,7 +97,7 @@ internal fun SummaryExpenses(
     val difference = amount?.subtract(totals.baseSpent)?.abs()?.let { displayMoney(it.toPlainString(), currency) }
     val showBalance = showRemainingFirst && difference != null && usage != null
     val label = when {
-        showBalance && usage?.overBudget == true -> "예산 초과"
+        showBalance && usage.overBudget -> "예산 초과"
         showBalance -> "남은 예산"
         showBudgetFirst -> "예산"
         else -> "경비"

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -206,9 +207,11 @@ fun TripDayScreen(
             }
         },
         contentSpacing = TripSpacing.sm,
-        floatingAction = {
+        bottomAction = {
             if (trip != null) TripPrimaryButton(
                 label = "+ 일정 추가",
+                modifier = Modifier.align(Alignment.End),
+                shape = CircleShape,
                 onClick = { onAdd(selectedDate) },
                 enabled = selectedDate.isNotBlank() && !busy
             )

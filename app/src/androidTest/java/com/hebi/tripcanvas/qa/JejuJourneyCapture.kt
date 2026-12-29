@@ -37,14 +37,18 @@ internal class JejuJourneyCapture(
     private val id = "jeju"
     private fun local(value: String) = LocalDateTime.parse("2027-05-$value").atZone(zone).toInstant()
 
-    private fun visible(text: String) {
+    private fun waitForPixelLauncher() {
         // A freshly booted Pixel image can still show the launcher's system dialog.
         // Never dismiss an error belonging to TripCanvas or any other process.
-        val launcher = By.res("android", "alertTitle").textContains("Pixel Launcher")
+        val launcher = By.res("android", "alertTitle").text("Pixel Launcher isn't responding")
         if (device.hasObject(launcher)) {
-            device.findObject(By.res("android", "aerr_wait"))?.click()
-            device.wait(Until.gone(launcher), 3000)
+            device.findObject(By.res("android", "aerr_wait").text("Wait"))?.click()
+            assertTrue("Pixel Launcher still obscures the app", device.wait(Until.gone(launcher), 3000))
         }
+    }
+
+    private fun visible(text: String) {
+        waitForPixelLauncher()
         if (!device.wait(Until.hasObject(By.text(text)), 12000)) {
             save("jeju-failure")
             device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
@@ -53,6 +57,7 @@ internal class JejuJourneyCapture(
     }
 
     private fun open(label: String, marker: String, description: Boolean = false) {
+        waitForPixelLauncher()
         navigator.clickVisible(if (description) By.desc(label) else By.text(label), label)
         visible(marker)
     }
@@ -60,6 +65,7 @@ internal class JejuJourneyCapture(
     // Fixed app bars can sit entirely inside the scroll navigator's edge margins
     // on a tablet. Tap the visible app control itself and verify its destination.
     private fun fixedAction(label: String, marker: String, description: Boolean = false) {
+        waitForPixelLauncher()
         val selector = if (description) By.desc(label) else By.text(label)
         val node = device.wait(Until.findObject(selector.pkg(context.packageName)), 8000)
             ?: throw AssertionError("Missing app action: $label")
@@ -77,6 +83,7 @@ internal class JejuJourneyCapture(
     private fun save(name: String) {
         device.waitForIdle()
         SystemClock.sleep(400)
+        if (name != "jeju-failure") waitForPixelLauncher()
         assertTrue(folder.isDirectory || folder.mkdirs())
         assertTrue("Screenshot $name", device.takeScreenshot(File(folder, "$name.png")))
     }
@@ -122,6 +129,19 @@ internal class JejuJourneyCapture(
         }
     }
 
+    private fun awaitMap() {
+        // Only the rendered map exposes the ready description.
+        val ready = By.desc("지도 렌더링 완료 · OpenFreeMap · OpenStreetMap")
+        val deadline = SystemClock.uptimeMillis() + 30_000
+        while (!device.wait(Until.hasObject(ready), 2_000) && SystemClock.uptimeMillis() < deadline) {
+            waitForPixelLauncher()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+            }
+        }
+        assertTrue("Map background has not rendered", device.hasObject(ready))
+    }
+
     fun capture() {
         val comparison = runBlocking { database.backupDao().snapshot() }
         val data = journey()
@@ -142,15 +162,7 @@ internal class JejuJourneyCapture(
             save("jeju-02-schedule")
             open("지도 보기", "여행 지도", true)
             open("전체", "장소 4 · 지도 핀 4")
-            // Only the rendered map exposes the ready description.
-            val ready = By.desc("지도 렌더링 완료 · OpenFreeMap · OpenStreetMap")
-            val deadline = SystemClock.uptimeMillis() + 30_000
-            while (!device.wait(Until.hasObject(ready), 2_000) && SystemClock.uptimeMillis() < deadline) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
-                }
-            }
-            assertTrue("Map background has not rendered", device.hasObject(ready))
+            awaitMap()
             save("jeju-03-map")
             attachCapture("jeju-03-map", "제주 여행 지도.png")
             open("보관함 열기", "여행 준비", true)
@@ -172,13 +184,22 @@ internal class JejuJourneyCapture(
             VisitRecordEntity("visit-$i", id, row.id, row.title, time, row.note, time)
         }
         val active = data.copy(visits = visits.take(2))
-        stage("15T08:45", active) {
+        val upcoming = active.trips.single().copy(
+            id = "jeju-upcoming", title = "부산 바다 여행", city = "부산",
+            startDate = "2027-05-29", endDate = "2027-05-31"
+        )
+        stage("15T08:45", active.copy(trips = active.trips + upcoming)) {
+            visible("오늘 일정 바로가기")
+            visible("D-14")
+            save("tc05-active-home")
             open(title, "방문 완료")
             visible("동문시장 아침 산책")
             visible("빠른 지출 등록")
             save("tc05-live-summary")
             open("지도 보기", "여행 지도")
+            awaitMap()
             assertTrue(device.wait(Until.hasObject(By.desc("선택 장소 상세")), 5000))
+            save("tc05-selected-map")
             device.pressBack()
             visible("여행 요약")
             open("오늘의 여행", "오늘의 일정")
@@ -200,6 +221,8 @@ internal class JejuJourneyCapture(
         )
         stage("17T10:00", completed) {
             open(title, "여행 요약")
+            visible("여행 리포트 보기")
+            save("tc05-completed")
             open("경비·정산 열기", "KRW 200,000", true)
             visible("남은 예산")
             visible("KRW 100,000")

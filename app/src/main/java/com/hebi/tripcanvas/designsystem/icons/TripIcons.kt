@@ -17,7 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.MoreVert
@@ -31,7 +31,7 @@ object TripIcons {
     val Search = Icons.Default.Search
     val Settings = Icons.Default.Settings
     val MoreVert = Icons.Default.MoreVert
-    val ChevronRight = Icons.Default.KeyboardArrowRight
+    val ChevronRight = Icons.AutoMirrored.Filled.KeyboardArrowRight
     val Back = Icons.AutoMirrored.Filled.ArrowBack
 }
 

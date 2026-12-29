@@ -183,9 +183,14 @@ fun ExpenseListScreen(
             )
         },
         contentSpacing = TripSpacing.xs,
-        floatingAction = {
-            TripPrimaryButton(label = "+ 지출 추가",
-                enabled = trip != null && state is ExpenseListState.Ready && !working, onClick = onNew)
+        bottomAction = {
+            TripPrimaryButton(
+                label = "+ 지출 추가",
+                modifier = Modifier.align(Alignment.End),
+                shape = CircleShape,
+                enabled = trip != null && state is ExpenseListState.Ready && !working,
+                onClick = onNew
+            )
         }
     ) {
         val current = trip
@@ -402,7 +407,7 @@ internal fun ExpenseOverviewLayout(
     history: @Composable ColumnScope.() -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val spacing = Arrangement.spacedBy(TripSpacing.md)
+        val spacing = Arrangement.spacedBy(TripSpacing.xs)
         if (maxWidth >= 680.dp && LocalDensity.current.fontScale < 1.3f) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xl)) {
                 Column(Modifier.weight(0.9f), verticalArrangement = spacing, content = overview)
@@ -439,8 +444,8 @@ private fun ExpenseBudgetSummary(
         color = p.surfaceSubtle
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = TripSpacing.md, vertical = TripSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+            Modifier.fillMaxWidth().padding(horizontal = TripSpacing.md, vertical = TripSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -679,7 +684,7 @@ private fun ExpenseListRow(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = TripSizes.minimumTouchTarget)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "지출 상세 보기", onClick = onOpen)
-            .padding(vertical = TripSpacing.sm),
+            .padding(vertical = TripSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)
     ) {
