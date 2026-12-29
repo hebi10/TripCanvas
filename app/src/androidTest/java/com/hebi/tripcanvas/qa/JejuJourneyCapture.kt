@@ -101,10 +101,12 @@ internal class JejuJourneyCapture(
     private fun stage(
         whenLocal: String,
         data: TripBackupSnapshot,
+        beforeLaunch: () -> Unit = {},
         actions: (ActivityScenario<MainActivity>) -> Unit
     ) {
         runBlocking { database.backupDao().replaceAll(data) }
         val clock = Clock.fixed(local(whenLocal), zone)
+        beforeLaunch()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
@@ -381,13 +383,15 @@ internal class JejuJourneyCapture(
                 original.copy(id = "sample-$index", title = "목록 여행 $index",
                     startDate = "2027-05-29", endDate = "2027-05-31")
             }
-            val start = SystemClock.elapsedRealtime()
-            stage("15T08:45", data.copy(trips = data.trips + samples)) { scenario ->
+            var start = 0L
+            stage("15T08:45", data.copy(trips = data.trips + samples),
+                beforeLaunch = { start = SystemClock.elapsedRealtime() }
+            ) { scenario ->
                 visible("오늘의 여행 열기")
                 visible("여행 ${size}개")
                 visible("2 / 4")
                 val ready = SystemClock.elapsedRealtime() - start
-                report.appendText("size=$size fixture_and_launch_ms=$ready\n")
+                report.appendText("size=$size launch_to_visible_ms=$ready\n")
                 if (size > 1) {
                     val durations = mutableListOf<Long>()
                     val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
@@ -464,7 +468,8 @@ internal class JejuJourneyCapture(
                 assertTrue("Expanded trip navigation must be a left rail",
                     summary.centerY() < scheduleTab.centerY() && scheduleTab.right <= timeline.left)
                 assertTrue("Timeline and map must be in separate panes", timeline.centerX() < map.centerX())
-                save("tc05-wide-map")
+                // The screenshot suite requires portrait PNGs. Check the landscape bounds directly.
+                assertTrue("Map must not overlap the timeline", timeline.right <= map.left)
                 fixedAction("경비·정산 열기", "남은 예산", description = true)
                 reveal("KRW 30,000")
                 val budget = requireNotNull(device.findObject(By.text("남은 예산"))).visibleBounds
