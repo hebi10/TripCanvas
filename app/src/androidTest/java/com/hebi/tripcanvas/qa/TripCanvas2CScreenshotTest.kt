@@ -519,19 +519,23 @@ class TripCanvas2CScreenshotTest {
             awaitText("여행 일정")
             device.pressBack()
             awaitText("여행 요약")
-            if (today.isAfter(LocalDate.parse("2026-11-22"))) {
-                awaitText("여행 리포트 보기")
-                awaitText("기록 보기")
-                awaitText("경비·정산 열기")
-            } else {
-                awaitText("오늘의 여행")
-            }
-            if (today.isBefore(LocalDate.parse("2026-11-20"))) {
-                awaitText("예산")
-                awaitText("지출 KRW 12,500", By.textContains("지출 KRW 12,500"))
-            } else {
-                awaitText("경비")
-                awaitText("KRW 12,500")
+            when {
+                today.isAfter(LocalDate.parse("2026-11-22")) -> {
+                    awaitText("여행 리포트 보기")
+                    awaitText("기록 보기")
+                    awaitText("기록된 경비 KRW 12,500")
+                    assertTrue(!device.hasObject(By.text("오늘의 여행")))
+                }
+                today.isBefore(LocalDate.parse("2026-11-20")) -> {
+                    awaitText("예산")
+                    awaitText("지출 KRW 12,500", By.textContains("지출 KRW 12,500"))
+                    assertTrue(!device.hasObject(By.text("오늘의 여행")))
+                }
+                else -> {
+                    awaitText("오늘의 여행")
+                    awaitText("남은 예산")
+                    awaitText("KRW 287,500")
+                }
             }
             awaitText("보관함 열기")
             awaitText("경비·정산 열기")
@@ -619,13 +623,19 @@ class TripCanvas2CScreenshotTest {
             awaitText("예산 현황")
             awaitText("총예산")
             awaitText("지출 합계")
-            awaitText("잔액")
-            awaitText("KRW 287,500 남음")
+            awaitText("남은 예산")
+            awaitText("KRW 287,500")
             awaitText("예산 사용률")
             awaitText("4%")
             capture("07-expenses-light")
             awaitText("USD 12.50 · 1건 합계 제외 · 환율 입력")
             capture("07a-expenses-unconverted-warning")
+            navigator.clickVisible(By.text("USD 12.50"), "미환산 지출", "지출 상세")
+            awaitText("환율·분담")
+            awaitText("편집")
+            awaitText("삭제")
+            device.pressBack()
+            awaitText("예산·경비")
             click("예산 설정·변경")
             awaitText("총예산 · KRW")
             capture("08-budget-edit-dialog")
@@ -870,6 +880,7 @@ class TripCanvas2CScreenshotTest {
             assertEquals(null, saved.latitude)
             assertEquals(null, saved.longitude)
             capture("p03-place-search-light")
+            navigator.clickVisible(By.desc("$placeName 장소 메뉴"), "장소 메뉴")
             navigator.clickVisible(By.desc("삭제: $placeName"), "장소 삭제", "장소 삭제")
             awaitText("장소 삭제")
             capture("p04-place-delete-confirm-light")
@@ -936,6 +947,7 @@ class TripCanvas2CScreenshotTest {
                 awaitText("선택: $placeName", By.desc("선택: $placeName"))
                 capture("p08-place-select-dark-font160")
                 listOf("선택", "상세", "편집", "삭제").forEach { action ->
+                    if (action == "상세") navigator.clickVisible(By.desc("$placeName 장소 메뉴"), "장소 메뉴")
                     val target = resolvePlaceAction(action, placeName)
                     val bounds = target.visibleBounds
                     assertTrue("장소 버튼은 활성 상태여야 합니다: $action", target.isEnabled)
@@ -943,6 +955,7 @@ class TripCanvas2CScreenshotTest {
                         bounds.width() > 0 && bounds.height() > 0 &&
                             bounds.left >= 0 && bounds.right <= device.displayWidth)
                 }
+                device.pressBack()
                 selectTestPlace()
             } catch (failure: AssertionError) {
                 val dir = File(context.getExternalFilesDir(null), "qa")
@@ -1060,7 +1073,8 @@ class TripCanvas2CScreenshotTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitText("제주 주말 여행")
-            awaitText("지출 KRW 12,500", By.textContains("지출 KRW 12,500"))
+            awaitText("D-7")
+            awaitText("KRW 300,000", By.textContains("KRW 300,000"))
             capture("s01-home-upcoming")
             click("제주 주말 여행")
             awaitText("준비물 2개 남음")

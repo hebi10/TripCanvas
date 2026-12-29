@@ -1,11 +1,20 @@
 package com.hebi.tripcanvas.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -17,9 +26,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.PlaceEntity
@@ -30,11 +42,12 @@ import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
-import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.components.TripStatusTone
 import com.hebi.tripcanvas.designsystem.components.TripTextField
+import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
+import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
@@ -114,11 +127,7 @@ fun PlaceListScreen(
     ) {
         TripSectionHeading(
             title = if (selectionMode) "장소 연결" else "여행 장소",
-            supportingText = listOfNotNull(
-                trip?.title,
-                if (selectionMode) "일정에 연결할 장소를 선택하세요."
-                else "여행에 저장한 이름과 주소, 메모를 검색할 수 있어요."
-            ).joinToString("\n")
+            supportingText = trip?.title
         )
         TripTextField(
             value = search,
@@ -159,61 +168,18 @@ fun PlaceListScreen(
                     }
                 }
                 filtered.forEach { place ->
-                    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(TripSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
-                        ) {
-                            Text(place.name, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                            if (place.address.isNotBlank()) {
-                                Text(place.address, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                            }
-                            if (place.latitude != null && place.longitude != null) {
-                                TripStatusTag("좌표 등록됨", TripStatusTone.Accent)
-                            } else {
-                                TripStatusTag("좌표 없음")
-                            }
-                            Text(
-                                place.provider?.let { "출처: $it" } ?: "직접 등록한 장소",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = p.textSecondary
-                            )
-                            if (place.note.isNotBlank()) {
-                                Text(place.note, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                            }
-                            if (selectionMode) {
-                                TripPrimaryButton(
-                                    label = "선택",
-                                    onClick = { onSelect(place.id) },
-                                    modifier = Modifier.fillMaxWidth().semantics {
-                                        contentDescription = "선택: ${place.name}"
-                                    }
-                                )
-                            }
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                            ) {
-                                TripSecondaryButton(
-                                    label = "상세", onClick = { onDetail(place.id) },
-                                    modifier = Modifier.semantics { contentDescription = "상세: ${place.name}" }
-                                )
-                                TripSecondaryButton(
-                                    label = "편집", onClick = { onEdit(place.id) },
-                                    modifier = Modifier.semantics { contentDescription = "편집: ${place.name}" }
-                                )
-                                TripSecondaryButton(
-                                    label = "삭제",
-                                    onClick = {
-                                        deleteFailed = false
-                                        deleteTarget = place
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = "삭제: ${place.name}" }
-                                )
-                            }
+                    SavedPlaceRow(
+                        place = place,
+                        selectionMode = selectionMode,
+                        enabled = !deleting,
+                        onSelect = { onSelect(place.id) },
+                        onDetail = { onDetail(place.id) },
+                        onEdit = { onEdit(place.id) },
+                        onDelete = {
+                            deleteFailed = false
+                            deleteTarget = place
                         }
-                    }
+                    )
                 }
             }
         }
@@ -256,5 +222,104 @@ fun PlaceListScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SavedPlaceRow(
+    place: PlaceEntity,
+    selectionMode: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    onDetail: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val p = TripDesign.palette
+    var expanded by remember(place.id) { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = p.surfaceSubtle
+    ) {
+        Column(
+            modifier = Modifier.padding(start = TripSpacing.md, end = TripSpacing.xs, bottom = TripSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val detailsAction = if (selectionMode) Modifier else Modifier
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onDetail)
+                    .semantics { contentDescription = "상세: ${place.name}" }
+                Box(
+                    Modifier.weight(1f).heightIn(min = TripSizes.minimumTouchTarget).then(detailsAction),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        place.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = p.textPrimary
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { expanded = true },
+                        enabled = enabled
+                    ) {
+                        Icon(TripIcons.MoreVert, contentDescription = "${place.name} 장소 메뉴", tint = p.textPrimary)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        if (selectionMode) {
+                            DropdownMenuItem(
+                                text = { Text("상세") },
+                                onClick = { expanded = false; onDetail() },
+                                modifier = Modifier.semantics { contentDescription = "상세: ${place.name}" }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("편집") },
+                            onClick = { expanded = false; onEdit() },
+                            modifier = Modifier.semantics { contentDescription = "편집: ${place.name}" }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("삭제", color = p.error) },
+                            onClick = { expanded = false; onDelete() },
+                            modifier = Modifier.semantics { contentDescription = "삭제: ${place.name}" }
+                        )
+                    }
+                }
+            }
+            if (place.address.isNotBlank()) {
+                Text(
+                    place.address,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.textSecondary
+                )
+            }
+            if (place.note.isNotBlank()) {
+                Text(
+                    place.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TripStatusTag(
+                label = if (place.hasMapCoordinates()) "좌표 등록됨" else "좌표 없음",
+                tone = if (place.hasMapCoordinates()) TripStatusTone.Accent else TripStatusTone.Neutral
+            )
+            if (selectionMode) {
+                TripPrimaryButton(
+                    label = "선택",
+                    onClick = onSelect,
+                    modifier = Modifier.fillMaxWidth().padding(top = TripSpacing.xxs, end = TripSpacing.xs)
+                        .semantics { contentDescription = "선택: ${place.name}" },
+                    enabled = enabled
+                )
+            }
+        }
     }
 }

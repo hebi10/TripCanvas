@@ -1,6 +1,5 @@
 package com.hebi.tripcanvas.designsystem.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,8 +22,7 @@ fun TripSurfacePanel(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = p.surface,
-        border = BorderStroke(1.dp, p.outline),
+        color = p.surfaceSubtle,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         content = content

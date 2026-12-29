@@ -3,16 +3,15 @@ package com.hebi.tripcanvas.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,7 +30,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.designsystem.components.TripDivider
+import com.hebi.tripcanvas.designsystem.icons.ArchiveIcon
 import com.hebi.tripcanvas.designsystem.icons.WalletIcon
+import com.hebi.tripcanvas.designsystem.responsive.TripWindowWidth
+import com.hebi.tripcanvas.designsystem.responsive.classifyWindowWidth
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
@@ -60,7 +62,7 @@ internal fun timelineDate(previous: String, selection: String): String =
 internal fun TripTabShell(
     tripId: String,
     initial: TripPage,
-    content: @Composable (TripPage, (TripPage) -> Unit) -> Unit
+    content: @Composable (TripPage, (TripPage) -> Unit, Boolean) -> Unit
 ) {
     var page by rememberSaveable(tripId) { mutableStateOf(initial) }
     var showMap by rememberSaveable(tripId) { mutableStateOf(initial == TripPage.Map) }
@@ -72,21 +74,32 @@ internal fun TripTabShell(
         page = target
     }
     BackHandler(enabled = page != TripPage.Summary) { open(TripPage.Summary) }
-    Column(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(TripDesign.palette.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            holder.SaveableStateProvider("$tripId/${page.name}") { content(page, open) }
+        val expanded = classifyWindowWidth(maxWidth) == TripWindowWidth.Expanded
+        val currentPage: @Composable () -> Unit = {
+            holder.SaveableStateProvider("$tripId/${page.name}") { content(page, open, expanded) }
         }
-        TripDivider()
-        TripTabBar(page.tab) { open(it.page(showMap, showSettlement)) }
+        val select: (TripTab) -> Unit = { open(it.page(showMap, showSettlement)) }
+        if (expanded) {
+            Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) {
+                TripTabRail(page.tab, select)
+                Box(Modifier.weight(1f).fillMaxHeight()) { currentPage() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) { currentPage() }
+                TripDivider()
+                TripTabBar(page.tab, select)
+            }
+        }
     }
 }
 
 @Composable
 private fun TripTabBar(active: TripTab, select: (TripTab) -> Unit) {
-    val palette = TripDesign.palette
     BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentAlignment = Alignment.Center
@@ -94,32 +107,61 @@ private fun TripTabBar(active: TripTab, select: (TripTab) -> Unit) {
         val short = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.3f
         Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().selectableGroup()) {
             TripTab.entries.forEach { tab ->
-                val current = tab == active
-                val tint = if (current) palette.primaryAction else palette.textSecondary
-                val icon = when (tab) {
-                    TripTab.Summary -> if (current) Icons.Filled.Home else Icons.Outlined.Home
-                    TripTab.Schedule -> if (current) Icons.Filled.DateRange else Icons.Outlined.DateRange
-                    TripTab.Finance -> null
-                    TripTab.Archive -> if (current) Icons.Filled.List else Icons.Outlined.List
-                }
-                Column(
-                    Modifier.weight(1f).heightIn(min = TripSizes.minimumTouchTarget)
-                        .selectable(current, role = Role.Tab, onClick = { select(tab) })
-                        .semantics { contentDescription = tab.label + " 열기" }
-                        .padding(vertical = TripSpacing.xs),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                ) {
-                    Box(
-                        modifier = Modifier.background(if (current) palette.primaryTint else Color.Transparent, CircleShape)
-                            .padding(horizontal = TripSpacing.md, vertical = TripSpacing.xxs)
-                    ) {
-                        if (icon == null) WalletIcon(current, tint, if (current) palette.primaryTint else palette.surface)
-                        else Icon(icon, contentDescription = null, tint = tint)
-                    }
-                    Text(if (short) tab.shortLabel else tab.label, color = tint, style = MaterialTheme.typography.labelMedium)
-                }
+                TripTabItem(tab, tab == active, short, TripDesign.palette.surface, Modifier.weight(1f)) { select(tab) }
             }
         }
+    }
+}
+
+@Composable
+private fun TripTabRail(active: TripTab, select: (TripTab) -> Unit) {
+    val background = TripDesign.palette.surfaceSubtle
+    Column(
+        modifier = Modifier.width(88.dp).fillMaxHeight().background(background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = TripSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+    ) {
+        TripTab.entries.forEach { tab ->
+            TripTabItem(tab, tab == active, true, background, Modifier.fillMaxWidth()) { select(tab) }
+        }
+    }
+}
+
+@Composable
+private fun TripTabItem(
+    tab: TripTab,
+    selected: Boolean,
+    short: Boolean,
+    background: Color,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val palette = TripDesign.palette
+    val tint = if (selected) palette.primaryAction else palette.textSecondary
+    Column(
+        modifier.heightIn(min = TripSizes.minimumTouchTarget)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = tab.label + " 열기" }
+            .padding(vertical = TripSpacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+    ) {
+        when (tab) {
+            TripTab.Summary -> Icon(
+                if (selected) Icons.Filled.Home else Icons.Outlined.Home,
+                contentDescription = null, tint = tint
+            )
+            TripTab.Schedule -> Icon(
+                if (selected) Icons.Filled.DateRange else Icons.Outlined.DateRange,
+                contentDescription = null, tint = tint
+            )
+            TripTab.Finance -> WalletIcon(selected, tint, background)
+            TripTab.Archive -> ArchiveIcon(selected, tint, background)
+        }
+        Text(
+            if (short) tab.shortLabel else tab.label, color = tint,
+            style = if (selected) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodySmall
+        )
     }
 }

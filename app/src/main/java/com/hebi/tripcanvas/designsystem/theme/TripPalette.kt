@@ -17,37 +17,46 @@ data class TripPalette(
     val onPrimaryAction: Color,
     val success: Color,
     val warning: Color,
-    val error: Color
+    val error: Color,
+    val featuredSurface: Color,
+    val onFeaturedSurface: Color,
+    val onFeaturedSurfaceMuted: Color
 )
 
 internal val LightTripPalette = TripPalette(
-    background = Color(0xFFF7F8FA),
+    background = Color(0xFFFFFFFF),
     surface = Color(0xFFFFFFFF),
-    surfaceSubtle = Color(0xFFEDF2F5),
-    textPrimary = Color(0xFF182536),
-    textSecondary = Color(0xFF516173),
-    outline = Color(0xFFD9E2E8),
-    fieldOutline = Color(0xFF778592),
-    primaryTint = Color(0xFFE2F4F1),
-    primaryAction = Color(0xFF0F766E),
+    surfaceSubtle = Color(0xFFF5F5F7),
+    textPrimary = Color(0xFF111111),
+    textSecondary = Color(0xFF55555B),
+    outline = Color(0xFFE0E0E4),
+    fieldOutline = Color(0xFF797980),
+    primaryTint = Color(0xFFEDEDEF),
+    primaryAction = Color(0xFF111111),
     onPrimaryAction = Color(0xFFFFFFFF),
     success = Color(0xFF17693F),
     warning = Color(0xFF875200),
-    error = Color(0xFFAA2B23)
+    error = Color(0xFFA62B2B),
+    featuredSurface = Color(0xFF111111),
+    onFeaturedSurface = Color(0xFFFFFFFF),
+    onFeaturedSurfaceMuted = Color(0xFFCACACD)
 )
 
 internal val DarkTripPalette = TripPalette(
-    background = Color(0xFF0F1115),
-    surface = Color(0xFF181B20),
-    surfaceSubtle = Color(0xFF22262E),
-    textPrimary = Color(0xFFF4F6F8),
-    textSecondary = Color(0xFFB9C5D1),
-    outline = Color(0xFF3B4652),
-    fieldOutline = Color(0xFF82909E),
-    primaryTint = Color(0xFF123D3B),
-    primaryAction = Color(0xFF2DD4BF),
-    onPrimaryAction = Color(0xFF0F1115),
+    background = Color(0xFF121214),
+    surface = Color(0xFF19191C),
+    surfaceSubtle = Color(0xFF242428),
+    textPrimary = Color(0xFFF5F5F7),
+    textSecondary = Color(0xFFC2C2C7),
+    outline = Color(0xFF38383E),
+    fieldOutline = Color(0xFF898990),
+    primaryTint = Color(0xFF2F2F34),
+    primaryAction = Color(0xFFF5F5F7),
+    onPrimaryAction = Color(0xFF111111),
     success = Color(0xFF9BD8B0),
     warning = Color(0xFFFFD088),
-    error = Color(0xFFFFB4AB)
+    error = Color(0xFFFFB4AB),
+    featuredSurface = Color(0xFF2C2C30),
+    onFeaturedSurface = Color(0xFFFFFFFF),
+    onFeaturedSurfaceMuted = Color(0xFFD3D3D8)
 )

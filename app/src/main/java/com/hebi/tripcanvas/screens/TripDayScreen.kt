@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -24,6 +27,7 @@ import androidx.compose.material3.TextButton
 import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +64,6 @@ import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.components.TripStatusTone
-import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
@@ -106,7 +109,8 @@ fun TripDayScreen(
     activeDate: String,
     onDateChanged: (String) -> Unit,
     focusedPlace: String,
-    onMapPlace: (String) -> Unit
+    onMapPlace: (String) -> Unit,
+    embeddedPane: Boolean = false
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
@@ -161,18 +165,28 @@ fun TripDayScreen(
         title = "여행 일정",
         tripName = trip?.title,
         contentScrollState = if (trip != null && state is DayState.Ready) dayScroll else rememberScrollState(),
-        onBack = onBack,
-        viewSwitcher = {
-            TripViewSwitch(
-                firstLabel = "타임라인", secondLabel = "지도", secondSelected = false,
-                onFirst = {}, onSecond = { if (selectedDate.isNotEmpty() && !busy) onMap(selectedDate) }
-            )
+        onBack = if (embeddedPane) null else onBack,
+        viewSwitcher = if (embeddedPane) null else {
+            {
+                TripViewSwitch(
+                    firstLabel = "타임라인",
+                    secondLabel = "지도",
+                    secondSelected = false,
+                    onFirst = {},
+                    onSecond = { if (selectedDate.isNotEmpty() && !busy) onMap(selectedDate) },
+                    thirdLabel = "저장 장소",
+                    onThird = onPlaces,
+                    thirdEnabled = !busy
+                )
+            }
         },
         trailingActions = {
-            TextButton(
-                onClick = onPlaces, enabled = !busy,
-                modifier = Modifier.semantics { contentDescription = "저장 장소 관리" }
-            ) { Text("저장 장소") }
+            if (embeddedPane) {
+                TextButton(
+                    onClick = onPlaces, enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = "저장 장소 관리" }
+                ) { Text("저장 장소") }
+            }
             if (onWallpaper != null && trip != null && selectedDate.isNotBlank()) {
                 var showMenu by remember { mutableStateOf(false) }
                 Box {
@@ -239,21 +253,17 @@ fun TripDayScreen(
                         }
                     }
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
                     Text(
                         text = "${selected.monthValue}월 ${selected.dayOfMonth}일 · " +
                             selected.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = p.textPrimary
                     )
                     Text(
                         text = tripZoneLabel(current.timeZoneId, selectedDate),
                         style = MaterialTheme.typography.bodySmall,
-                        color = p.textSecondary,
-                        modifier = Modifier.align(Alignment.CenterVertically)
+                        color = p.textSecondary
                     )
                 }
             }
@@ -264,7 +274,7 @@ fun TripDayScreen(
                     onRetry = { failedAction = false }
                 )
             }
-             when (val result = state) {
+            when (val result = state) {
                 DayState.Loading -> TripLoadingState("선택 날짜의 일정을 불러오는 중")
                 DayState.Failed -> TripErrorState(
                     title = "일정을 불러오지 못했습니다",
@@ -282,65 +292,64 @@ fun TripDayScreen(
                         )
                     } else {
                         if (timed.isNotEmpty()) {
-                            TripSectionHeading(
-                                title = "시간 지정 일정",
-                                supportingText = if (timed.size > 1) "길게 끌거나 메뉴에서 순서를 바꿀 수 있어요." else null
-                            )
+                            TripSectionHeading(title = "시간 지정 일정")
                         }
-                        timed.forEachIndexed { index, item ->
-                            ScheduleTimelineRow(
-                                isFirst = index == 0,
-                                isLast = index == timed.lastIndex,
-                                item = item,
-                                placeName = item.placeId?.let(placeNames::get),
-                                focused = focusedPlace.isNotBlank() && focusedPlace == item.placeId,
-                                onMapPlace = onMapPlace,
-                                disabled = busy,
-                                canMoveUp = index > 0,
-                                canMoveDown = index < timed.lastIndex,
-                                hasConflict = result.items.any { other ->
-                                    other.id != item.id && scheduleOverlaps(
-                                        item.startTime, item.endTime,
-                                        other.startTime, other.endTime
-                                    )
-                                },
-                                onEdit = { onEdit(item.id) },
-                                onDuplicate = {
-                                    if (!busy) {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                itineraryRepository.duplicate(tripId, item.id)
-                                            } catch (error: CancellationException) {
-                                                throw error
-                                            } catch (error: Exception) {
-                                                failedAction = true
-                                            } finally {
-                                                busy = false
+                        Column(Modifier.fillMaxWidth()) {
+                            timed.forEachIndexed { index, item ->
+                                ScheduleTimelineRow(
+                                    isFirst = index == 0,
+                                    isLast = index == timed.lastIndex,
+                                    item = item,
+                                    placeName = item.placeId?.let(placeNames::get),
+                                    focused = focusedPlace.isNotBlank() && focusedPlace == item.placeId,
+                                    onMapPlace = onMapPlace,
+                                    disabled = busy,
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < timed.lastIndex,
+                                    hasConflict = result.items.any { other ->
+                                        other.id != item.id && scheduleOverlaps(
+                                            item.startTime, item.endTime,
+                                            other.startTime, other.endTime
+                                        )
+                                    },
+                                    onEdit = { onEdit(item.id) },
+                                    onDuplicate = {
+                                        if (!busy) {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    itineraryRepository.duplicate(tripId, item.id)
+                                                } catch (error: CancellationException) {
+                                                    throw error
+                                                } catch (error: Exception) {
+                                                    failedAction = true
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDelete = { deleteTarget = item },
+                                    onMove = { offset ->
+                                        if (!busy && offset != 0) {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    itineraryRepository.moveWithinDay(
+                                                        tripId, selectedDate, item.id, offset
+                                                    )
+                                                } catch (error: CancellationException) {
+                                                    throw error
+                                                } catch (error: Exception) {
+                                                    failedAction = true
+                                                } finally {
+                                                    busy = false
+                                                }
                                             }
                                         }
                                     }
-                                },
-                                onDelete = { deleteTarget = item },
-                                onMove = { offset ->
-                                    if (!busy && offset != 0) {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                itineraryRepository.moveWithinDay(
-                                                    tripId, selectedDate, item.id, offset
-                                                )
-                                            } catch (error: CancellationException) {
-                                                throw error
-                                            } catch (error: Exception) {
-                                                failedAction = true
-                                            } finally {
-                                                busy = false
-                                            }
-                                        }
-                                    }
-                                }
-                            )
+                                )
+                            }
                         }
                         if (untimed.isNotEmpty()) {
                             TripSectionHeading(title = "시간 미정")
@@ -457,19 +466,20 @@ private fun ScheduleTimelineRow(
             item, placeName, focused, onMapPlace, disabled, canMoveUp, canMoveDown, hasConflict,
             onEdit, onDuplicate, onDelete, onMove
         )
+        if (!isLast) Spacer(Modifier.size(TripSpacing.sm))
         return
     }
     val dot = when {
-        hasConflict || item.important -> p.warning
-        item.confirmed -> p.primaryAction
+        hasConflict -> p.warning
+        item.confirmed -> p.textPrimary
         else -> p.textSecondary
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
-                val axisX = 68.dp.toPx()
-                val dotY = 24.dp.toPx()
+                val axisX = 6.dp.toPx()
+                val dotY = 22.dp.toPx()
                 val lineWidth = 1.dp.toPx()
                 if (!isFirst) {
                     drawLine(p.outline, Offset(axisX, 0f), Offset(axisX, dotY), lineWidth)
@@ -477,20 +487,21 @@ private fun ScheduleTimelineRow(
                 if (!isLast) {
                     drawLine(p.outline, Offset(axisX, dotY), Offset(axisX, size.height), lineWidth)
                 }
-                drawCircle(p.background, radius = 8.dp.toPx(), center = Offset(axisX, dotY))
-                drawCircle(dot, radius = 5.dp.toPx(), center = Offset(axisX, dotY))
+                drawCircle(p.background, radius = 6.dp.toPx(), center = Offset(axisX, dotY))
+                drawCircle(dot, radius = 3.5.dp.toPx(), center = Offset(axisX, dotY))
             }
             .padding(bottom = if (isLast) 0.dp else TripSpacing.sm),
         verticalAlignment = Alignment.Top
     ) {
+        Spacer(Modifier.width(18.dp))
         Column(
-            modifier = Modifier.width(60.dp).padding(top = TripSpacing.sm),
+            modifier = Modifier.width(50.dp).padding(top = TripSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
         ) {
             Text(
                 text = requireNotNull(item.startTime),
-                style = MaterialTheme.typography.labelLarge,
-                color = p.primaryAction
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "'tnum' 1"),
+                color = p.textPrimary
             )
             item.endTime?.let { end ->
                 Text(
@@ -500,7 +511,7 @@ private fun ScheduleTimelineRow(
                 )
             }
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(4.dp))
         ScheduleRow(
             item = item,
             placeName = placeName,
@@ -561,121 +572,128 @@ private fun ScheduleRow(
                 )
             }
         }
-    TripSurfacePanel(
+    val controls: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = dragHandle, contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Default.Menu,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = p.textSecondary
+                )
+            }
+            Box {
+                IconButton(
+                    onClick = { showMenu = true },
+                    enabled = !disabled,
+                    modifier = Modifier
+                        .size(TripSizes.minimumTouchTarget)
+                        .semantics { contentDescription = "${item.title} 일정 메뉴" }
+                ) {
+                    Icon(imageVector = TripIcons.MoreVert, contentDescription = null, tint = p.textPrimary)
+                }
+                DropdownMenu(
+                    expanded = showMenu && !disabled,
+                    onDismissRequest = { showMenu = false },
+                    containerColor = p.surface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(1.dp, p.outline)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("수정") },
+                        onClick = { showMenu = false; onEdit() }
+                    )
+                    if (placeName != null) {
+                        item.placeId?.let { id ->
+                            DropdownMenuItem(
+                                text = { Text("지도에서 보기") },
+                                onClick = { showMenu = false; onMapPlace(id) }
+                            )
+                        }
+                    }
+                    DropdownMenuItem(
+                        text = { Text("복제") },
+                        onClick = { showMenu = false; onDuplicate() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("위로") },
+                        enabled = canMoveUp,
+                        onClick = { showMenu = false; onMove(-1) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("아래로") },
+                        enabled = canMoveDown,
+                        onClick = { showMenu = false; onMove(1) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("삭제", color = p.error) },
+                        onClick = { showMenu = false; onDelete() }
+                    )
+                }
+            }
+        }
+    }
+    Surface(
         modifier = modifier.fillMaxWidth()
             .onSizeChanged { heightPx = it.height }
             .offset { IntOffset(0, dragY.roundToInt()) }
-            .zIndex(if (dragY == 0f) 0f else 1f)
+            .zIndex(if (dragY == 0f) 0f else 1f),
+        shape = MaterialTheme.shapes.medium,
+        color = p.surfaceSubtle,
+        border = if (focused) BorderStroke(1.dp, p.primaryAction) else null
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = TripSpacing.sm, horizontal = TripSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+        BoxWithConstraints(
+            modifier = Modifier.padding(start = TripSpacing.md, end = TripSpacing.xs, top = TripSpacing.xs, bottom = TripSpacing.xs)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-            ) {
-                Box(modifier = dragHandle, contentAlignment = Alignment.Center) {
-                    Text("≡", style = MaterialTheme.typography.headlineSmall, color = p.textSecondary)
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+            val stackControls = maxWidth < 200.dp || LocalDensity.current.fontScale >= 1.3f
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (showTimeInCard) {
-                        Text(
-                            listOfNotNull(item.startTime, item.endTime).joinToString(" – ").ifBlank { "시간 미정" },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = p.textPrimary
-                        )
-                    }
-                    Text(
-                        item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = p.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (placeName != null) {
-                        Text(
-                            placeName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = p.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (item.note.isNotBlank()) {
-                        Text(
-                            item.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = p.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Box {
-                    IconButton(
-                        onClick = { showMenu = true },
-                        enabled = !disabled,
-                        modifier = Modifier
-                            .size(TripSizes.minimumTouchTarget)
-                            .semantics { contentDescription = "${item.title} 일정 메뉴" }
+                    Column(
+                        modifier = Modifier.weight(1f).padding(vertical = TripSpacing.xxs),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
                     ) {
-                        Icon(imageVector = TripIcons.MoreVert, contentDescription = null, tint = p.textPrimary)
-                    }
-                    DropdownMenu(
-                        expanded = showMenu && !disabled,
-                        onDismissRequest = { showMenu = false },
-                        containerColor = p.surface,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(1.dp, p.outline)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("수정") },
-                            onClick = { showMenu = false; onEdit() }
-                        )
-                        if (placeName != null) {
-                            item.placeId?.let { id ->
-                                DropdownMenuItem(
-                                    text = { Text("지도에서 보기") },
-                                    onClick = { showMenu = false; onMapPlace(id) }
-                                )
+                        if (showTimeInCard) {
+                            Text(
+                                listOfNotNull(item.startTime, item.endTime).joinToString(" – ").ifBlank { "시간 미정" },
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "'tnum' 1"),
+                                color = p.textPrimary
+                            )
+                        }
+                        if (focused || hasConflict || item.important || item.confirmed) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xxs),
+                                verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                            ) {
+                                if (hasConflict) TripStatusTag("시간 겹침", TripStatusTone.Warning)
+                                if (item.important) TripStatusTag("중요", TripStatusTone.Accent)
+                                if (item.confirmed) TripStatusTag("확정")
+                                if (focused) TripStatusTag("지도에서 선택", TripStatusTone.Accent)
                             }
                         }
-                        DropdownMenuItem(
-                            text = { Text("복제") },
-                            onClick = { showMenu = false; onDuplicate() }
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = p.textPrimary
                         )
-                        DropdownMenuItem(
-                            text = { Text("위로") },
-                            enabled = canMoveUp,
-                            onClick = { showMenu = false; onMove(-1) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("아래로") },
-                            enabled = canMoveDown,
-                            onClick = { showMenu = false; onMove(1) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("삭제", color = p.error) },
-                            onClick = { showMenu = false; onDelete() }
-                        )
+                        val details = listOfNotNull(placeName, item.note.takeIf { it.isNotBlank() })
+                        if (details.isNotEmpty()) {
+                            Text(
+                                details.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textSecondary,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
+                    if (!stackControls) controls()
                 }
-            }
-            if (focused || hasConflict || item.important || item.confirmed) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                ) {
-                    if (focused) TripStatusTag("지도에서 선택", TripStatusTone.Accent)
-                    if (hasConflict) TripStatusTag("시간 겹침", TripStatusTone.Warning)
-                    if (item.important) TripStatusTag("중요", TripStatusTone.Warning)
-                    if (item.confirmed) TripStatusTag("확정", TripStatusTone.Accent)
+                if (stackControls) {
+                    Box(Modifier.align(Alignment.End)) { controls() }
                 }
             }
         }

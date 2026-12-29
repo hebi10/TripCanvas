@@ -17,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,7 +59,6 @@ import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.checklistCompletionFraction
-import com.hebi.tripcanvas.domain.checklistCompletionPercent
 import com.hebi.tripcanvas.ui.TripPageFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -162,7 +162,11 @@ fun ChecklistScreen(
                 val total = result.items.size
                 val completed = result.items.count { it.checked }
                 if (total > 0) {
-                    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = p.surfaceSubtle
+                    ) {
                         Column(
                             Modifier.padding(TripSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
@@ -177,7 +181,7 @@ fun ChecklistScreen(
                                 description = "준비 완료 ${completed}개 / 전체 ${total}개"
                             )
                             Text(
-                                "남은 준비물 ${total - completed}개 · 완료율 ${checklistCompletionPercent(completed, total)}%",
+                                if (completed == total) "준비물을 모두 챙겼어요." else "남은 준비물 ${total - completed}개",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = p.textSecondary
                             )
@@ -216,18 +220,11 @@ fun ChecklistScreen(
                     }
                 }
                 if (total >= 2) {
-                    Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxxs)) {
-                        Text(
-                            "전체에서 항목 메뉴로 순서를 바꿀 수 있어요",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = p.textPrimary
-                        )
-                        Text(
-                            "체크 상태와 순서는 이 기기에 저장돼요.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = p.textSecondary
-                        )
-                    }
+                    Text(
+                        "전체에서 항목 메뉴로 순서를 바꿀 수 있어요",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.textSecondary
+                    )
                 }
                 if (filtered.isEmpty()) {
                     TripEmptyState(

@@ -31,6 +31,7 @@ internal fun SummaryLine(
     label: String,
     value: String,
     onClick: (() -> Unit)? = null,
+    emphasizeValue: Boolean = false,
     details: @Composable ColumnScope.() -> Unit = {}
 ) {
     val p = TripDesign.palette
@@ -45,14 +46,19 @@ internal fun SummaryLine(
         modifier = Modifier.fillMaxWidth().then(interaction),
         verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs),
-            maxItemsInEachRow = if (LocalDensity.current.fontScale >= 1.4f) 1 else 2
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = p.textSecondary)
-            Text(value, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+        if (emphasizeValue) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = p.textPrimary)
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs),
+                maxItemsInEachRow = if (LocalDensity.current.fontScale >= 1.3f) 1 else 2
+            ) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = p.textSecondary)
+                Text(value, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+            }
         }
         details()
     }
@@ -79,7 +85,8 @@ internal fun SummaryExpenses(
     totals: ExpenseTotals,
     budget: TripBudgetEntity?,
     showBudgetFirst: Boolean = false,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    showRemainingFirst: Boolean = false
 ) {
     val p = TripDesign.palette
     val currency = totals.baseCurrency
@@ -87,15 +94,29 @@ internal fun SummaryExpenses(
     val planned = budget?.let { displayMoney(it.amountDecimal, it.currencyCode) } ?: "미설정"
     val amount = budget?.takeIf { it.currencyCode == currency }?.amountDecimal?.toBigDecimalOrNull()
     val usage = amount?.let { budgetUsageProgress(totals.baseSpent, it) }
-    SummaryLine(if (showBudgetFirst) "예산" else "경비", if (showBudgetFirst) planned else spent, onClick) {
-        if (amount != null && usage != null) {
-            val balance = amount.subtract(totals.baseSpent).abs()
-            val difference = displayMoney(balance.toPlainString(), currency)
-            val remaining = if (usage.overBudget) "$difference 초과" else "잔액 $difference"
+    val difference = amount?.subtract(totals.baseSpent)?.abs()?.let { displayMoney(it.toPlainString(), currency) }
+    val showBalance = showRemainingFirst && difference != null && usage != null
+    val label = when {
+        showBalance && usage?.overBudget == true -> "예산 초과"
+        showBalance -> "남은 예산"
+        showBudgetFirst -> "예산"
+        else -> "경비"
+    }
+    val value = when {
+        showBalance -> requireNotNull(difference)
+        showBudgetFirst -> planned
+        else -> spent
+    }
+    SummaryLine(label, value, onClick, emphasizeValue = showRemainingFirst) {
+        if (difference != null && usage != null) {
             TripProgressIndicator(usage.fraction, "예산 사용률 ${usage.percentage}", warning = usage.overBudget)
+            val description = when {
+                showBalance -> "지출 $spent / 총예산 $planned"
+                usage.overBudget -> "${usage.percentage} 사용 · $difference 초과"
+                else -> "${usage.percentage} 사용 · 잔액 $difference"
+            }
             Text(
-                "${usage.percentage} 사용 · $remaining",
-                style = MaterialTheme.typography.bodyMedium,
+                description, style = MaterialTheme.typography.bodyMedium,
                 color = if (usage.overBudget) p.warning else p.textSecondary
             )
         } else if (budget != null) {
@@ -103,7 +124,7 @@ internal fun SummaryExpenses(
         }
         if (showBudgetFirst && totals.count > 0) {
             Text("지출 $spent", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-        } else if (!showBudgetFirst && usage != null) {
+        } else if (!showBudgetFirst && !showBalance && usage != null) {
             Text("예산 $planned", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
         }
         totals.unconvertedByCurrency.forEach { (code, value) ->

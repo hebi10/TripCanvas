@@ -55,3 +55,22 @@ internal fun WalletIcon(selected: Boolean, tint: Color, background: Color) {
         drawCircle(tint, u, Offset(17 * u, 13.5f * u))
     }
 }
+
+@Composable
+internal fun ArchiveIcon(selected: Boolean, tint: Color, background: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.minDimension / 24f
+        val stroke = Stroke(width = 1.7f * u)
+        val corner = CornerRadius(2 * u)
+        val box = Offset(4.5f * u, 6.5f * u)
+        val boxSize = Size(15 * u, 14 * u)
+        if (selected) drawRoundRect(tint, box, boxSize, corner)
+        else drawRoundRect(tint, box, boxSize, corner, style = stroke)
+        drawRoundRect(tint, Offset(3 * u, 3.5f * u), Size(18 * u, 5 * u), corner,
+            style = if (selected) Fill else stroke)
+        drawLine(
+            if (selected) background else tint, Offset(9 * u, 12 * u),
+            Offset(15 * u, 12 * u), strokeWidth = 1.7f * u
+        )
+    }
+}

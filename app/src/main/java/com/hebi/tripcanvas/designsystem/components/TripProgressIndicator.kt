@@ -27,7 +27,7 @@ fun TripProgressIndicator(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(8.dp)
+            .height(6.dp)
             .clip(CircleShape)
             .background(palette.outline)
             .semantics {
@@ -38,7 +38,7 @@ fun TripProgressIndicator(
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction)
-                .height(8.dp)
+                .height(6.dp)
                 .background(
                     if (warning) palette.warning else palette.primaryAction,
                     CircleShape

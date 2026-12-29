@@ -126,7 +126,7 @@ internal class JejuJourneyCapture(
         val comparison = runBlocking { database.backupDao().snapshot() }
         val data = journey()
         stage("07T10:00", data.copy(expenses = data.expenses.take(1), shares = data.shares.take(2))) {
-            visible("출발 7일 전")
+            visible("D-7")
             save("review-01-home")
             open(title, "준비물 확인")
             visible("예약 자료")
@@ -142,9 +142,8 @@ internal class JejuJourneyCapture(
             save("jeju-02-schedule")
             open("지도 보기", "여행 지도", true)
             open("전체", "장소 4 · 지도 핀 4")
-            // Loading, failure and attribution share one text node. Only the ready
-            // state starts with attribution, after MapLibre renders background tiles.
-            val ready = By.textStartsWith("지도: OpenFreeMap")
+            // Only the rendered map exposes the ready description.
+            val ready = By.desc("지도 렌더링 완료 · OpenFreeMap · OpenStreetMap")
             val deadline = SystemClock.uptimeMillis() + 30_000
             while (!device.wait(Until.hasObject(ready), 2_000) && SystemClock.uptimeMillis() < deadline) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -172,13 +171,26 @@ internal class JejuJourneyCapture(
             val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
             VisitRecordEntity("visit-$i", id, row.id, row.title, time, row.note, time)
         }
-        stage("15T08:45", data.copy(visits = visits.take(2))) {
-            open(title, "오늘의 여행")
+        val active = data.copy(visits = visits.take(2))
+        stage("15T08:45", active) {
+            open(title, "방문 완료")
+            visible("동문시장 아침 산책")
+            visible("빠른 지출 등록")
+            save("tc05-live-summary")
+            open("지도 보기", "여행 지도")
+            assertTrue(device.wait(Until.hasObject(By.desc("선택 장소 상세")), 5000))
+            device.pressBack()
+            visible("여행 요약")
             open("오늘의 여행", "오늘의 일정")
             visible("Day 2 / 3")
             visible("동문시장 아침 산책")
             visible("빠른 지출 등록")
             save("jeju-05-live")
+            device.pressBack()
+            open("방문 완료", "방문을 기록했어요.")
+            val nextId = data.itineraries.single { it.title == "동문시장 아침 산책" }.id
+            val saved = runBlocking { database.backupDao().snapshot().visits }
+            assertTrue(saved.size == active.visits.size + 1 && saved.count { it.itineraryItemId == nextId } == 1)
         }
         val completed = data.copy(
             visits = visits,
@@ -189,7 +201,8 @@ internal class JejuJourneyCapture(
         stage("17T10:00", completed) {
             open(title, "여행 요약")
             open("경비·정산 열기", "KRW 200,000", true)
-            visible("KRW 100,000 남음")
+            visible("남은 예산")
+            visible("KRW 100,000")
             visible("+ 지출 추가")
             save("jeju-06-expenses")
             val add = requireNotNull(device.findObject(By.text("+ 지출 추가"))).visibleBounds
@@ -219,6 +232,13 @@ internal class JejuJourneyCapture(
                 val bounds = requireNotNull(device.findObject(By.text(label))) { "Missing expense $label" }.visibleBounds
                 assertTrue("Expense $label hidden by add action", bounds.height() > 0 && bounds.bottom <= button.top)
             }
+            open("USD 12.50", "지출 상세")
+            visible("환율·분담")
+            visible("편집")
+            visible("삭제")
+            save("tc05-expense-detail")
+            device.pressBack()
+            visible("예산·경비")
         }
         // Reuse the original 2-C fixture for before/after measurements. The
         // four-expense journey above remains independent of this two-item case.
@@ -233,12 +253,59 @@ internal class JejuJourneyCapture(
             open("전체", "장소 1 · 지도 핀 1")
             open("타임라인 보기", "11월 21일 · 토요일", true)
             visible("이 날짜에는 일정이 없습니다")
-            open("경비·정산 열기", "KRW 287,500 남음", true)
+            open("경비·정산 열기", "KRW 287,500", true)
             visible("USD 12.50 · 1건 합계 제외 · 환율 입력")
             visible("+ 지출 추가")
             save("compare-07-expenses")
         }
         captureImprovements(completed)
+        verifyLargeTextSummary(active)
+        if (context.resources.configuration.smallestScreenWidthDp >= 600) {
+            verifyExpandedLayout(active)
+        }
+    }
+
+    private fun verifyLargeTextSummary(data: TripBackupSnapshot) {
+        device.executeShellCommand("settings put system font_scale 1.6")
+        try {
+            stage("15T08:45", data) {
+                open(title, "방문 완료")
+                reveal("지도 보기")
+                val visit = requireNotNull(device.findObject(By.text("방문 완료"))).visibleBounds
+                val map = requireNotNull(device.findObject(By.text("지도 보기"))).visibleBounds
+                assertTrue("Large text actions must remain on separate rows",
+                    visit.height() > 0 && map.height() > 0 && visit.bottom <= map.top)
+                save("tc05-live-summary-font160")
+            }
+        } finally {
+            device.executeShellCommand("settings put system font_scale 1.0")
+        }
+    }
+
+    private fun verifyExpandedLayout(data: TripBackupSnapshot) {
+        device.setOrientationLeft()
+        try {
+            stage("15T08:45", data) {
+                open(title, "여행 요약")
+                fixedAction("일정·지도 열기", "여행 일정", description = true)
+                visible("여행 지도")
+                val summary = requireNotNull(device.findObject(By.desc("요약 열기"))).visibleBounds
+                val scheduleTab = requireNotNull(device.findObject(By.desc("일정·지도 열기"))).visibleBounds
+                val timeline = requireNotNull(device.findObject(By.text("여행 일정"))).visibleBounds
+                val map = requireNotNull(device.findObject(By.text("여행 지도"))).visibleBounds
+                assertTrue("Expanded trip navigation must be a left rail",
+                    summary.centerY() < scheduleTab.centerY() && scheduleTab.right <= timeline.left)
+                assertTrue("Timeline and map must be in separate panes", timeline.centerX() < map.centerX())
+                fixedAction("경비·정산 열기", "남은 예산", description = true)
+                reveal("KRW 30,000")
+                val budget = requireNotNull(device.findObject(By.text("남은 예산"))).visibleBounds
+                val expense = requireNotNull(device.findObject(By.text("KRW 30,000"))).visibleBounds
+                assertTrue("Budget and expense history must be in separate panes", budget.centerX() < expense.centerX())
+            }
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+        }
     }
 
     private fun reveal(label: String) {

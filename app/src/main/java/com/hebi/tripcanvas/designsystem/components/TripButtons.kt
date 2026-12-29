@@ -2,19 +2,23 @@ package com.hebi.tripcanvas.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
@@ -25,23 +29,35 @@ fun TripPrimaryButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onFeaturedSurface: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    shape: Shape = MaterialTheme.shapes.small
 ) {
     val p = TripDesign.palette
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = TripSizes.minimumTouchTarget),
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
+        shape = shape,
         contentPadding = PaddingValues(horizontal = TripSpacing.md, vertical = TripSpacing.sm),
         colors = ButtonDefaults.buttonColors(
-            containerColor = p.primaryAction,
-            contentColor = p.onPrimaryAction,
-            disabledContainerColor = p.surfaceSubtle,
-            disabledContentColor = p.textSecondary
+            containerColor = if (onFeaturedSurface) p.onFeaturedSurface else p.primaryAction,
+            contentColor = if (onFeaturedSurface) p.featuredSurface else p.onPrimaryAction,
+            disabledContainerColor = if (onFeaturedSurface) p.onFeaturedSurface.copy(alpha = 0.18f) else p.surfaceSubtle,
+            disabledContentColor = if (onFeaturedSurface) p.onFeaturedSurfaceMuted else p.textSecondary
         )
     ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null)
+            Spacer(Modifier.width(TripSpacing.xs))
+        }
         Text(label, style = MaterialTheme.typography.labelLarge)
+        if (trailingIcon != null) {
+            Spacer(Modifier.width(TripSpacing.xs))
+            Icon(trailingIcon, contentDescription = null)
+        }
     }
 }
 
@@ -50,7 +66,8 @@ fun TripSecondaryButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onFeaturedSurface: Boolean = false
 ) {
     val p = TripDesign.palette
     OutlinedButton(
@@ -58,12 +75,12 @@ fun TripSecondaryButton(
         modifier = modifier.heightIn(min = TripSizes.minimumTouchTarget),
         enabled = enabled,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, p.outline),
+        border = BorderStroke(1.dp, if (onFeaturedSurface) p.onFeaturedSurface.copy(alpha = 0.55f) else p.outline),
         contentPadding = PaddingValues(horizontal = TripSpacing.md, vertical = TripSpacing.sm),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = p.surface,
-            contentColor = p.primaryAction,
-            disabledContentColor = p.textSecondary
+            containerColor = if (onFeaturedSurface) Color.Transparent else p.surface,
+            contentColor = if (onFeaturedSurface) p.onFeaturedSurface else p.primaryAction,
+            disabledContentColor = if (onFeaturedSurface) p.onFeaturedSurfaceMuted else p.textSecondary
         )
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -86,12 +103,9 @@ fun TripChoiceChip(
         label = { Text(label, style = MaterialTheme.typography.labelLarge) },
         modifier = modifier.heightIn(min = TripSizes.minimumTouchTarget),
         shape = CircleShape,
-        leadingIcon = if (selected) {
-            { Icon(TripIcons.Check, contentDescription = null, tint = p.onPrimaryAction) }
-        } else null,
-        border = if (selected) null else BorderStroke(1.dp, p.outline),
+        border = null,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = p.surface,
+            containerColor = p.surfaceSubtle,
             labelColor = p.textPrimary,
             selectedContainerColor = p.primaryAction,
             selectedLabelColor = p.onPrimaryAction

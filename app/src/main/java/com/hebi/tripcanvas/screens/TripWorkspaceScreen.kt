@@ -26,18 +26,22 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.ChecklistRepository
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.ItineraryRepository
+import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripFinanceRepository
 import com.hebi.tripcanvas.data.TripRepository
@@ -49,6 +53,8 @@ import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
+import com.hebi.tripcanvas.designsystem.components.TripProgressIndicator
+import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
@@ -60,6 +66,9 @@ import com.hebi.tripcanvas.domain.TripPhase
 import com.hebi.tripcanvas.domain.TripSummaryAction
 import com.hebi.tripcanvas.domain.TripSummaryFocus
 import com.hebi.tripcanvas.domain.calculateExpenseTotals
+import com.hebi.tripcanvas.domain.checklistCompletionFraction
+import com.hebi.tripcanvas.domain.checklistCompletionPercent
+import com.hebi.tripcanvas.domain.displayMoney
 import com.hebi.tripcanvas.domain.calculateSettlement
 import com.hebi.tripcanvas.domain.completedFocus
 import com.hebi.tripcanvas.domain.completedTripFocus
@@ -68,7 +77,6 @@ import com.hebi.tripcanvas.domain.preparationFocus
 import com.hebi.tripcanvas.domain.summaryTiming
 import com.hebi.tripcanvas.domain.todayFocus
 import com.hebi.tripcanvas.ui.TripPageFrame
-import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -76,7 +84,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private sealed interface WorkspaceState {
     data object Loading : WorkspaceState
@@ -111,7 +121,9 @@ fun TripWorkspaceScreen(
     finance: TripFinanceRepository? = null,
     bookings: BookingRepository? = null,
     onAddSchedule: (String) -> Unit = {},
-    onQuickExpense: () -> Unit = {}
+    onQuickExpense: () -> Unit = {},
+    places: PlaceRepository? = null,
+    onScheduleMap: ((String, String) -> Unit)? = null
 ) {
     var refresh by remember(tripId) { mutableIntStateOf(0) }
     val flow = remember(repository, tripId, refresh) {
@@ -128,6 +140,10 @@ fun TripWorkspaceScreen(
     }
     val loaded = (state as? WorkspaceState.Ready)?.trip
     var showDelete by remember(tripId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var savingVisit by remember(tripId) { mutableStateOf(false) }
+    var visitSaved by remember(tripId) { mutableStateOf(false) }
+    var visitError by remember(tripId) { mutableStateOf<String?>(null) }
     val p = TripDesign.palette
     TripPageFrame(
         title = "여행 요약",
@@ -189,7 +205,8 @@ fun TripWorkspaceScreen(
                     val today = now.toLocalDate().toString()
                     val zone = if (phase == TripPhase.Active) tripZoneLabel(now)
                         else tripZoneLabel(loaded.timeZoneId, loaded.startDate)
-                    WorkspaceHeader(loaded, instant, zone)
+                    val timing = loaded.summaryTiming(instant)
+                    WorkspaceHeader(loaded, timing.takeUnless { phase == TripPhase.Upcoming }, zone)
                     key(loaded.id, loaded.currencyCode, phase, today, refresh) {
                         val summaryFlow = remember(loaded, itineraryRepository, checklistRepository, expenseRepository,
                             journal, finance, bookings) {
@@ -207,7 +224,9 @@ fun TripWorkspaceScreen(
                                     description = "기기 저장소를 확인한 뒤 다시 시도해 주세요.",
                                     onRetry = { refresh++ }
                                 )
-                                TripSecondaryButton("오늘의 여행", onLive, Modifier.fillMaxWidth())
+                                if (phase == TripPhase.Active) {
+                                    TripSecondaryButton("오늘의 여행", onLive, Modifier.fillMaxWidth())
+                                }
                             }
                             is SummaryState.Ready -> {
                                 val focus = when (phase) {
@@ -229,20 +248,81 @@ fun TripWorkspaceScreen(
                                     TripSummaryAction.Settlement -> onSettlement
                                     TripSummaryAction.Report -> onReport
                                 }
-                                SummaryLayout(
-                                    action = {
-                                        SummaryActionPanel(focus, primary)
-                                        SummaryShortcuts(
-                                            phase, focus.action, data,
-                                            onLive, onChecklist, onBookings, onQuickExpense, onReport, onMemories
-                                        )
-                                    },
-                                    metrics = {
-                                        WorkspaceMetrics(
-                                            data, phase, onSchedule, onChecklist, onExpenses, onBookings, onMemories
-                                        )
-                                    }
-                                )
+                                val next = focus.nextScheduleId?.let { id ->
+                                    data.schedules.firstOrNull { it.id == id }
+                                }
+                                if (phase == TripPhase.Completed) {
+                                    CompletedSummary(data, focus, onReport, onSettlement, onMemories)
+                                } else {
+                                    SummaryLayout(
+                                        action = {
+                                            if (next != null && journal != null) {
+                                                val placeId = next.placeId
+                                                val placeFlow = remember(places, loaded.id, placeId) {
+                                                    if (placeId == null) flowOf(null)
+                                                    else places?.observePlace(loaded.id, placeId) ?: flowOf(null)
+                                                }
+                                                val place by placeFlow.collectAsState(initial = null)
+                                                LiveSummaryCard(
+                                                    schedule = next,
+                                                    detail = focus.detail.orEmpty(),
+                                                    placeName = place?.name,
+                                                    saving = savingVisit,
+                                                    onMap = if (placeId == null || onScheduleMap == null) null
+                                                        else { { onScheduleMap(next.date, placeId) } },
+                                                    onVisit = {
+                                                        if (!savingVisit) {
+                                                            savingVisit = true
+                                                            visitError = null
+                                                            visitSaved = false
+                                                            scope.launch {
+                                                                try {
+                                                                    visitSaved = journal.checkIn(loaded.id, next.id)
+                                                                    if (!visitSaved) {
+                                                                        visitError = "이미 방문한 일정이거나 일정을 찾을 수 없습니다."
+                                                                    }
+                                                                } catch (cancelled: CancellationException) {
+                                                                    throw cancelled
+                                                                } catch (_: Exception) {
+                                                                    visitError = "방문 기록을 저장하지 못했습니다."
+                                                                } finally {
+                                                                    savingVisit = false
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            } else {
+                                                SummaryActionPanel(
+                                                    focus = focus,
+                                                    timing = timing.takeIf { phase == TripPhase.Upcoming },
+                                                    packing = (data.checked to data.checklistSize).takeIf { phase == TripPhase.Upcoming },
+                                                    onClick = primary
+                                                )
+                                            }
+                                            if (phase == TripPhase.Active && visitSaved) {
+                                                Text(
+                                                    "방문을 기록했어요.",
+                                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = p.success
+                                                )
+                                            }
+                                            if (phase == TripPhase.Active) {
+                                                visitError?.let {
+                                                    TripErrorState(title = "방문 기록 오류", description = it)
+                                                }
+                                            }
+                                            SummaryShortcuts(
+                                                phase, focus.action, data.bookingsToday, onLive,
+                                                onChecklist, onBookings, onQuickExpense
+                                            )
+                                        },
+                                        metrics = {
+                                            WorkspaceMetrics(data, phase, onSchedule, onChecklist, onExpenses)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -281,6 +361,7 @@ private sealed interface SummaryState {
         val visitedIds: Set<String>,
         val visitCount: Int,
         val momentCount: Int,
+        val coverCandidates: List<String>,
         val bookingsToday: Int
     ) : SummaryState
 }
@@ -311,29 +392,28 @@ private fun observeSummary(
         entries.map { SummaryMoney(calculateExpenseTotals(it, currency), completedFocus(null, null)) }
     }
     val visits = journal?.takeUnless { phase == TripPhase.Upcoming }?.visits(id) ?: flowOf(emptyList())
-    val moments = journal?.takeIf { phase == TripPhase.Completed }?.moments(id)?.map { it.size } ?: flowOf(0)
+    val moments = journal?.takeIf { phase == TripPhase.Completed }?.moments(id) ?: flowOf(emptyList())
     val reservations = bookings?.takeIf { phase == TripPhase.Active }?.observe(id)?.map { items ->
         items.count { it.startAtLocal?.startsWith(today) == true }
     } ?: flowOf(0)
-    val records = combine(visits, moments, reservations) { rows, count, booked ->
-        Triple(rows, count, booked)
-    }
+    val records = combine(visits, moments, reservations) { rows, media, booked -> Triple(rows, media, booked) }
     val schedules = itinerary?.takeUnless { phase == TripPhase.Completed }?.observeTrip(id) ?: flowOf(emptyList())
     val packing = checklist?.takeUnless { phase == TripPhase.Completed }?.observe(id) ?: flowOf(emptyList())
     val budget = expenses?.observeBudget(id) ?: flowOf(null)
     val summary: Flow<SummaryState> = combine(schedules, packing, budget, money, records) {
-            items, list, planned, amounts, (rows, count, booked) ->
+            items, list, planned, amounts, (rows, moments, booked) ->
         SummaryState.Ready(
             schedules = items, checked = list.count { it.checked }, checklistSize = list.size,
             budget = planned, money = amounts, visitedIds = rows.mapNotNull { it.itineraryItemId }.toSet(),
-            visitCount = rows.size, momentCount = count, bookingsToday = booked
+            visitCount = rows.size, momentCount = moments.size,
+            coverCandidates = moments.mapNotNull { it.photoUri }, bookingsToday = booked
         )
     }
     return summary.catch { emit(SummaryState.Failed) }.flowOn(Dispatchers.Default)
 }
 
 @Composable
-private fun WorkspaceHeader(trip: TripEntity, now: Instant, zone: String) {
+private fun WorkspaceHeader(trip: TripEntity, timing: String?, zone: String) {
     val p = TripDesign.palette
     val destination = listOf(trip.country, trip.city).filter { it.isNotBlank() }.joinToString(" · ")
     val dates = tripDateRange(trip.startDate, trip.endDate)
@@ -345,7 +425,9 @@ private fun WorkspaceHeader(trip: TripEntity, now: Instant, zone: String) {
             style = MaterialTheme.typography.headlineSmall,
             color = p.textPrimary
         )
-        Text(trip.summaryTiming(now), style = MaterialTheme.typography.titleSmall, color = p.primaryAction)
+        if (timing != null) {
+            Text(timing, style = MaterialTheme.typography.titleSmall, color = p.textSecondary)
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
@@ -392,7 +474,7 @@ private fun WorkspaceHeader(trip: TripEntity, now: Instant, zone: String) {
 @Composable
 private fun SummaryLayout(action: @Composable () -> Unit, metrics: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 776.dp && LocalDensity.current.fontScale < 1.4f) {
+        if (maxWidth >= 776.dp && LocalDensity.current.fontScale < 1.3f) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.lg)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
                     action()
@@ -409,25 +491,29 @@ private fun SummaryLayout(action: @Composable () -> Unit, metrics: @Composable (
 }
 
 @Composable
-private fun SummaryActionPanel(focus: TripSummaryFocus, onClick: () -> Unit) {
+private fun SummaryActionPanel(
+    focus: TripSummaryFocus,
+    timing: String?,
+    packing: Pair<Int, Int>?,
+    onClick: () -> Unit
+) {
     val p = TripDesign.palette
-    Surface(modifier = Modifier.fillMaxWidth(), color = p.primaryTint, shape = MaterialTheme.shapes.medium) {
-        Column(
-            Modifier.padding(TripSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                if (focus.action == TripSummaryAction.Visit && focus.detail != null) {
-                    Text(focus.detail, style = MaterialTheme.typography.labelLarge, color = p.primaryAction)
-                }
-                Text(
-                    focus.heading,
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
-                if (focus.action != TripSummaryAction.Visit && focus.detail != null) {
-                    Text(focus.detail, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+    TripSurfacePanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(TripSpacing.md), verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+            if (timing != null) TripStatusTag(timing)
+            Text(
+                focus.heading,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                color = p.textPrimary
+            )
+            focus.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary) }
+            if (packing != null) {
+                val (checked, total) = packing
+                val percent = checklistCompletionPercent(checked, total)
+                if (percent != null) {
+                    Text("준비물 $checked / $total", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    TripProgressIndicator(checklistCompletionFraction(checked, total), "준비물 $percent% 완료")
                 }
             }
             TripPrimaryButton(focus.action.label, onClick, Modifier.fillMaxWidth())
@@ -436,56 +522,133 @@ private fun SummaryActionPanel(focus: TripSummaryFocus, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SummaryShortcuts(
-    phase: TripPhase,
-    primary: TripSummaryAction,
-    data: SummaryState.Ready,
-    onLive: () -> Unit,
-    onChecklist: () -> Unit,
-    onBookings: () -> Unit,
-    onQuickExpense: () -> Unit,
-    onReport: () -> Unit,
-    onMemories: () -> Unit
+private fun LiveSummaryCard(
+    schedule: ItineraryItemEntity,
+    detail: String,
+    placeName: String?,
+    saving: Boolean,
+    onMap: (() -> Unit)?,
+    onVisit: () -> Unit
 ) {
-    val liveLabel = TripSummaryAction.Today.label
-    val links = buildList {
-        when (phase) {
-            TripPhase.Upcoming -> {
-                add("예약 자료" to onBookings)
-                if (!primary.opensPacking) add("준비물" to onChecklist)
+    val p = TripDesign.palette
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = p.featuredSurface) {
+        Column(Modifier.padding(TripSpacing.md), verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+            Text(detail, style = MaterialTheme.typography.labelLarge, color = p.onFeaturedSurfaceMuted)
+            Text(
+                schedule.title, Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, color = p.onFeaturedSurface
+            )
+            if (!placeName.isNullOrBlank()) {
+                Text(placeName, style = MaterialTheme.typography.bodyMedium, color = p.onFeaturedSurfaceMuted)
             }
-            TripPhase.Active -> {
-                if (!primary.opensLive) add(liveLabel to onLive)
-                add("빠른 지출" to onQuickExpense)
+            val visit: @Composable (Modifier) -> Unit = {
+                TripPrimaryButton(
+                    if (saving) "저장 중" else "방문 완료", onVisit, it,
+                    enabled = !saving, onFeaturedSurface = true, leadingIcon = TripIcons.Check
+                )
             }
-            TripPhase.Completed -> {
-                if (primary != TripSummaryAction.Report) add("여행 리포트" to onReport)
-                val first = data.visitCount == 0 && data.momentCount == 0 && data.money.totals.count == 0
-                add((if (first) "첫 기록 남기기" else "기록 보기") to onMemories)
+            if (onMap == null) {
+                visit(Modifier.fillMaxWidth())
+            } else {
+                SummaryActions(visit, {
+                    TripSecondaryButton("지도 보기", onMap, it, enabled = !saving, onFeaturedSurface = true)
+                })
             }
         }
-        if (phase != TripPhase.Active && size < 2) add(liveLabel to onLive)
     }
+}
+
+@Composable
+private fun SummaryActions(
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.4f) {
+        if (maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f) {
             Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                links.forEach { (label, open) -> TripSecondaryButton(label, open, Modifier.fillMaxWidth()) }
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
-                links.forEach { (label, open) -> TripSecondaryButton(label, open, Modifier.weight(1f)) }
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
             }
         }
     }
-    if (!primary.opensLive && links.none { it.first == liveLabel }) {
-        TextButton(
-            onClick = onLive,
-            modifier = Modifier.fillMaxWidth().heightIn(min = TripSizes.minimumTouchTarget)
-        ) {
-            Text(liveLabel, color = TripDesign.palette.primaryAction)
-            Icon(TripIcons.ChevronRight, contentDescription = null, tint = TripDesign.palette.primaryAction)
+}
+
+@Composable
+private fun SummaryShortcuts(
+    phase: TripPhase,
+    primary: TripSummaryAction,
+    reservations: Int,
+    onLive: () -> Unit,
+    onChecklist: () -> Unit,
+    onBookings: () -> Unit,
+    onQuickExpense: () -> Unit
+) {
+    if (phase == TripPhase.Upcoming) {
+        if (primary.opensPacking) {
+            TripSecondaryButton("예약 자료", onBookings, Modifier.fillMaxWidth())
+        } else {
+            SummaryActions(
+                { TripSecondaryButton("준비물", onChecklist, it) },
+                { TripSecondaryButton("예약 자료", onBookings, it) }
+            )
+        }
+    } else if (phase == TripPhase.Active) {
+        SummaryActions(
+            { TripSecondaryButton("빠른 지출 등록", onQuickExpense, it) },
+            { TripSecondaryButton("오늘 예약 ${reservations}건", onBookings, it) }
+        )
+        if (primary != TripSummaryAction.Today) {
+            TripSecondaryButton("오늘의 여행", onLive, Modifier.fillMaxWidth())
         }
     }
+}
+
+@Composable
+private fun CompletedSummary(
+    data: SummaryState.Ready,
+    review: TripSummaryFocus,
+    onReport: () -> Unit,
+    onSettlement: () -> Unit,
+    onMemories: () -> Unit
+) {
+    val p = TripDesign.palette
+    TripSurfacePanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(TripSpacing.md), verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
+            Text("여행을 돌아보세요", Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+            if (data.coverCandidates.isNotEmpty()) {
+                TravelPhotoThumbnail(data.coverCandidates)
+            }
+            Text("방문 ${data.visitCount}건 · 사진·메모 ${data.momentCount}건",
+                style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+            val totals = data.money.totals
+            val amount = displayMoney(totals.baseSpent.toPlainString(), totals.baseCurrency)
+            Text("기록된 경비 $amount", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+            if (totals.unconvertedByCurrency.isNotEmpty()) {
+                Text("미환산 외화는 경비 합계에서 제외돼요.", style = MaterialTheme.typography.bodySmall, color = p.warning)
+            }
+            if (review.action == TripSummaryAction.Report && review.detail != null) {
+                Text("정산 ${review.detail}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+            }
+            TripPrimaryButton("여행 리포트 보기", onReport, Modifier.fillMaxWidth())
+        }
+    }
+    if (review.action == TripSummaryAction.Settlement) {
+        TripSurfacePanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(TripSpacing.md), verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
+                Text(review.heading, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                review.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary) }
+                TripSecondaryButton(review.action.label, onSettlement, Modifier.fillMaxWidth())
+            }
+        }
+    }
+    val first = data.visitCount == 0 && data.momentCount == 0 && data.money.totals.count == 0
+    TripSecondaryButton(if (first) "첫 기록 남기기" else "기록 보기", onMemories, Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -494,37 +657,21 @@ private fun WorkspaceMetrics(
     phase: TripPhase,
     onSchedule: () -> Unit,
     onChecklist: () -> Unit,
-    onExpenses: () -> Unit,
-    onBookings: () -> Unit,
-    onMemories: () -> Unit
+    onExpenses: () -> Unit
 ) {
     TripSurfacePanel(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(horizontal = TripSpacing.md, vertical = TripSpacing.xs),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
-            when (phase) {
-                TripPhase.Upcoming -> {
-                    SummaryLine("일정", "${data.schedules.size}개", onSchedule)
-                    TripDivider()
-                    SummaryPacking(data.checked, data.checklistSize, onClick = onChecklist)
-                    TripDivider()
-                    SummaryExpenses(data.money.totals, data.budget, showBudgetFirst = true, onClick = onExpenses)
-                }
-                TripPhase.Active -> {
-                    SummaryLine("오늘 예약", "${data.bookingsToday}건", onBookings)
-                    TripDivider()
-                    SummaryExpenses(data.money.totals, data.budget, onClick = onExpenses)
-                    TripDivider()
-                    SummaryPacking(data.checked, data.checklistSize, "전체 준비물", onChecklist)
-                }
-                TripPhase.Completed -> {
-                    SummaryLine("방문", "${data.visitCount}건", onMemories)
-                    TripDivider()
-                    SummaryLine("사진·메모", "${data.momentCount}건", onMemories)
-                    TripDivider()
-                    SummaryExpenses(data.money.totals, data.budget, onClick = onExpenses)
-                }
+            if (phase == TripPhase.Upcoming) {
+                SummaryLine("일정", "${data.schedules.size}개", onSchedule)
+                TripDivider()
+                SummaryExpenses(data.money.totals, data.budget, showBudgetFirst = true, onClick = onExpenses)
+            } else {
+                SummaryExpenses(data.money.totals, data.budget, onClick = onExpenses, showRemainingFirst = true)
+                TripDivider()
+                SummaryPacking(data.checked, data.checklistSize, "전체 준비물", onChecklist)
             }
         }
     }

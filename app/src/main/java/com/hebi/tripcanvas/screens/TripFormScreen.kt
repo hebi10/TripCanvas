@@ -301,8 +301,10 @@ private fun TripFormFields(
     )
     TripOptionalFields(
         title = "현지 설정",
-        summary = listOf(input.timeZoneId.ifBlank { "시간대 미입력" },
-            input.currencyCode.ifBlank { "통화 미입력" }).joinToString(" · "),
+        summary = listOf(
+            localSettingsZoneLabel(input.timeZoneId, input.startDate),
+            input.currencyCode.ifBlank { "통화 미입력" }
+        ).joinToString(" · "),
         expandLabel = "시간대·통화 변경",
         hasError = TripField.TimeZone in errors || TripField.Currency in errors
     ) {
@@ -310,7 +312,7 @@ private fun TripFormFields(
             value = input.timeZoneId,
             onValueChange = { onChange(input.copy(timeZoneId = it)) },
             label = "여행 현지 시간대 *",
-            supportingText = errors[TripField.TimeZone] ?: "IANA 시간대. 예: Asia/Seoul",
+            supportingText = errors[TripField.TimeZone] ?: "직접 입력할 때는 Asia/Seoul처럼 적어 주세요.",
             isError = errors.containsKey(TripField.TimeZone),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
@@ -318,9 +320,12 @@ private fun TripFormFields(
             horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
-            listOf("Asia/Seoul", "Asia/Tokyo", "Europe/Paris", "America/Los_Angeles").forEach { zone ->
+            listOf(
+                "Asia/Seoul" to "서울", "Asia/Tokyo" to "도쿄",
+                "Europe/Paris" to "파리", "America/Los_Angeles" to "로스앤젤레스"
+            ).forEach { (zone, city) ->
                 TripChoiceChip(
-                    label = zone,
+                    label = city,
                     selected = input.timeZoneId == zone,
                     onClick = { onChange(input.copy(timeZoneId = zone)) }
                 )
@@ -330,7 +335,7 @@ private fun TripFormFields(
             value = input.currencyCode,
             onValueChange = { onChange(input.copy(currencyCode = it)) },
             label = "기본 통화 *",
-            supportingText = errors[TripField.Currency] ?: "ISO 4217 코드. 예: KRW",
+            supportingText = errors[TripField.Currency] ?: "여행의 예산과 경비를 이 통화로 합산해요.",
             isError = errors.containsKey(TripField.Currency),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
@@ -422,4 +427,11 @@ fun TripDateField(
             DatePicker(state = state)
         }
     }
+}
+
+private fun localSettingsZoneLabel(id: String, startDate: String): String = when (id) {
+    "" -> "시간대 미입력"
+    "Asia/Seoul" -> "서울 · 한국 시간 (KST)"
+    "UTC", "Etc/UTC", "Z" -> "협정 세계시 (UTC)"
+    else -> tripZoneLabel(id, startDate)
 }

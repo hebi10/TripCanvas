@@ -407,7 +407,7 @@ private fun LiveScheduleCard(
                         value = visitNote,
                         onValueChange = { if (savingId == null && it.length <= 2000) visitNote = it },
                         label = "방문 메모 (선택)",
-                        supportingText = "이 일정의 방문 기록에만 저장됩니다. 최대 2,000자",
+                        supportingText = "최대 2,000자",
                         singleLine = false
                     )
                     TripPrimaryButton(

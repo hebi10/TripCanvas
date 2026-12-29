@@ -1,6 +1,5 @@
 package com.hebi.tripcanvas.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,7 +126,7 @@ fun TripArchiveScreen(
                         title = "준비물",
                         detail = if (percent == null) "준비물 추가하기" else "${info.checked}/${info.total}개 완료 · $percent%",
                         icon = Icons.Outlined.CheckCircle,
-                        tint = p.success,
+                        tint = p.primaryAction,
                         action = "준비물 열기",
                         onClick = onChecklist,
                         modifier = modifier,
@@ -177,9 +176,8 @@ private fun ArchiveLink(
             contentDescription = action
             stateDescription = detail
         },
-        color = if (featured) p.primaryTint else p.surface,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, p.outline)
+        color = if (featured) p.primaryTint else p.surfaceSubtle,
+        shape = MaterialTheme.shapes.medium
     ) {
         Row(
             modifier = Modifier.padding(TripSpacing.md),
@@ -217,7 +215,7 @@ internal fun ArchivePair(
     second: @Composable (Modifier) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 568.dp && LocalDensity.current.fontScale < 1.4f) {
+        if (maxWidth >= 568.dp && LocalDensity.current.fontScale < 1.3f) {
             Row(horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
                 first(Modifier.weight(1f))
                 second(Modifier.weight(1f))

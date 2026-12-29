@@ -272,7 +272,7 @@ fun BookingFormScreen(
         } else {
             TripSectionHeading(
                 title = "예약 정보",
-                supportingText = "이미 예약한 내용을 기기에 기록합니다. 실제 예약과 결제는 제공하지 않습니다."
+                supportingText = "이미 예약한 일정과 자료를 이 기기에 기록해요."
             )
             TripTextField(
                 value = input.title,
@@ -298,7 +298,7 @@ fun BookingFormScreen(
                 }
             }
             TripDivider()
-            TripSectionHeading(title = "예약 일정")
+            TripSectionHeading(title = "예약 일정", supportingText = "여행지 현지 시각")
             val local = input.startAtLocal.takeIf { it.isNotBlank() }?.let {
                 runCatching { java.time.LocalDateTime.parse(it) }.getOrNull()
             }
@@ -361,7 +361,7 @@ fun BookingFormScreen(
                 modifier = Modifier.focusRequester(referenceFocus),
                 isError = invalidReference,
                 supportingText = if (invalidReference) "확인번호는 180자까지 입력할 수 있어요."
-                    else "선택 사항 · 목록에서는 표시하지 않습니다.",
+                    else "선택 사항",
                 visualTransformation = if (showReference) {
                     VisualTransformation.None
                 } else {
@@ -375,7 +375,7 @@ fun BookingFormScreen(
                 onClick = { showReference = !showReference }
             )
             Text(
-                "JSON 백업에 확인번호가 포함될 수 있으니 공유에 주의하세요.",
+                "확인번호는 편집 화면에서 볼 수 있어요. 평문 JSON 백업을 공유할 때는 번호 노출에 주의하세요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )
@@ -390,15 +390,7 @@ fun BookingFormScreen(
                 supportingText = if (invalidNote) "메모는 2,000자까지 입력할 수 있어요." else "최대 2,000자"
             )
             TripDivider()
-            TripSectionHeading(
-                title = "예약 첨부",
-                supportingText = "PDF·JPEG·PNG·WebP·GIF·HEIC·HEIF·AVIF · 파일당 최대 10MiB"
-            )
-            Text(
-                "JSON 백업에 원본과 파일 연결 정보는 포함되지 않습니다. 파일을 옮기거나 권한이 만료되면 다시 연결해 주세요.",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textSecondary
-            )
+            TripSectionHeading(title = "예약 첨부")
             if (bookingId != null) {
                 Text(
                     bookingAttachmentLabel(documents.size),
@@ -496,6 +488,17 @@ fun BookingFormScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !saving && !opening,
                 onClick = { pickDocument() }
+            )
+            Text(
+                "PDF·JPEG·PNG·WebP·GIF·HEIC·HEIF·AVIF · 파일당 최대 10MiB",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary
+            )
+            Text(
+                "원본을 보관하려면 첨부 포함 백업을 사용하세요. " +
+                    "파일 위치나 접근 권한이 바뀌면 다시 연결해 주세요.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary
             )
             if (error != null) {
                 TripErrorState(
