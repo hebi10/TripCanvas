@@ -63,17 +63,23 @@ class TripSummaryTest {
         assertEquals(TripPhase.Upcoming, day.copy(timeZoneId = "America/Los_Angeles").phase(first))
     }
 
-    @Test fun firstScheduleTakesPriorityThenPackingThenScheduleReview() {
+    @Test fun planningAlwaysPrioritizesTheItineraryIndependentOfPacking() {
         assertEquals(TripSummaryAction.FirstSchedule, preparationFocus(0, 0, 0).action)
         assertEquals(TripSummaryAction.FirstSchedule, preparationFocus(0, 8, 12).action)
-        assertEquals(TripSummaryAction.AddPacking, preparationFocus(1, 0, 0).action)
-        assertEquals(TripSummaryAction.CheckPacking, preparationFocus(1, 8, 12).action)
-        assertEquals("준비물 4개 남음", preparationFocus(1, 8, 12).heading)
-        assertEquals(TripSummaryAction.CheckSchedule, preparationFocus(1, 12, 12).action)
-        assertEquals(
-            listOf(TripSummaryAction.AddPacking, TripSummaryAction.CheckPacking),
-            TripSummaryAction.entries.filter { it.opensPacking }
-        )
+        for ((checked, count) in listOf(0 to 0, 8 to 12, 12 to 12)) {
+            val focus = preparationFocus(5, checked, count)
+            assertEquals(TripSummaryAction.CheckSchedule, focus.action)
+            assertEquals("일정 편집", focus.action.label)
+            assertTrue(focus.heading.contains("5개"))
+        }
+    }
+
+    @Test fun anEmptyDayOffersEditingWithoutAnnouncingALiveTrip() {
+        val tomorrow = item.copy(date = "2027-05-16")
+        val empty = todayFocus(listOf(tomorrow), emptySet(), trip.timeZoneId, now)
+        assertEquals("일정 추가", empty.action.label)
+        assertFalse(empty.heading.contains("오늘"))
+        assertEquals(null, empty.nextScheduleId)
     }
 
     @Test fun todaysFocusNeverBorrowsTomorrowOrShowsNotes() {
@@ -94,8 +100,8 @@ class TripSummaryTest {
             listOf(TripSummaryAction.Visit, TripSummaryAction.Today),
             TripSummaryAction.entries.filter { it.opensLive }
         )
-        assertEquals("오늘의 여행", next.action.label)
-        assertEquals("오늘의 여행", focus(past).action.label)
+        assertEquals("오늘 일정 보기", next.action.label)
+        assertEquals("방문 기록 확인", focus(past).action.label)
     }
 
     @Test fun focusKeepsTheCurrentVisitUntilItsEndInTripLocalTime() {
