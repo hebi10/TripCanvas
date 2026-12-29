@@ -20,6 +20,16 @@ class BookingPresentationTest {
         assertEquals(all, bookingRows(all, null, "all"))
     }
 
+    @Test fun bookingScopeDistinguishesOneLocalDayFromEveryReservation() {
+        val selected = bookingListScope("2027-05-15")
+        assertEquals("5월 15일 예약", selected.title)
+        assertEquals("2027.05.15 (토)", selected.period)
+        assertEquals("2월 29일 예약", bookingListScope("2028-02-29").title)
+        assertEquals("예약 자료", bookingListScope(null).title)
+        assertEquals("여행 전체", bookingListScope(null).period)
+        assertEquals("날짜 확인 필요", bookingListScope("invalid").period)
+    }
+
     @Test fun formatsLocalDateWithoutTimezoneConversion() {
         assertEquals("2026.11.11 (수) 14:00", bookingDateLabel("2026-11-11T14:00"))
         assertEquals("2026.11.11 (수) 14:00", bookingDateLabel("2026-11-11T14:00:00"))

@@ -172,8 +172,8 @@ class TripCanvas3BScreenTest {
                 click("취소")
                 assertEquals(beforeRateEdit, runBlocking { db.financeDao().getExpenseShares("qa3b-exp") })
                 assertEquals("1320", runBlocking { db.expenseDao().find("qa3b", "qa3b-exp")?.rateToBaseDecimal })
-                device.pressBack()
-                awaitText("동행자 정산")
+                // Editing the exchange rate can leave the IME focused on phones.
+                navigator.clickVisible(By.desc("뒤로"), "환율·분담 설정에서 뒤로", "동행자 정산")
                 device.pressBack()
                 awaitText("경비·정산 열기")
                 navigator.clickVisible(By.desc("경비·정산 열기"), "경비·정산 열기", "동행자 관리")

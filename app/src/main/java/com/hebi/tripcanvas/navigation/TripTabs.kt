@@ -62,25 +62,27 @@ internal fun timelineDate(previous: String, selection: String): String =
 internal fun TripTabShell(
     tripId: String,
     initial: TripPage,
-    content: @Composable (TripPage, (TripPage) -> Unit, Boolean) -> Unit
+    content: @Composable (TripPage, (TripPage) -> Unit, Boolean, Boolean) -> Unit
 ) {
     var page by rememberSaveable(tripId) { mutableStateOf(initial) }
     var showMap by rememberSaveable(tripId) { mutableStateOf(initial == TripPage.Map) }
     var showSettlement by rememberSaveable(tripId) { mutableStateOf(initial == TripPage.Settlement) }
     val holder = rememberSaveableStateHolder()
+    var directEntry by rememberSaveable(tripId) { mutableStateOf(initial == TripPage.Day) }
     val open: (TripPage) -> Unit = { target ->
+        directEntry = false
         if (target.tab == TripTab.Schedule) showMap = target == TripPage.Map
         if (target.tab == TripTab.Finance) showSettlement = target == TripPage.Settlement
         page = target
     }
-    BackHandler(enabled = page != TripPage.Summary) { open(TripPage.Summary) }
+    BackHandler(enabled = page != TripPage.Summary && !directEntry) { open(TripPage.Summary) }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(TripDesign.palette.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
     ) {
         val expanded = classifyWindowWidth(maxWidth) == TripWindowWidth.Expanded
         val currentPage: @Composable () -> Unit = {
-            holder.SaveableStateProvider("$tripId/${page.name}") { content(page, open, expanded) }
+            holder.SaveableStateProvider("$tripId/${page.name}") { content(page, open, expanded, directEntry) }
         }
         val select: (TripTab) -> Unit = { open(it.page(showMap, showSettlement)) }
         if (expanded) {

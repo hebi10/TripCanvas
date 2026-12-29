@@ -1,6 +1,7 @@
 package com.hebi.tripcanvas.domain
 
 import com.hebi.tripcanvas.data.local.TripEntity
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -84,8 +85,14 @@ fun defaultTripInput(): TripInput {
     val zone = ZoneId.systemDefault().id
     val currency = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }
         .getOrNull()?.takeIf { validCurrency(it) != null } ?: "KRW"
-    val today = LocalDate.now(ZoneId.systemDefault()).toString()
-    return TripInput(startDate = today, endDate = today, timeZoneId = zone, currencyCode = currency)
+    return TripInput(timeZoneId = zone, currencyCode = currency)
+}
+
+// A partially typed destination zone must never silently fall back to the device date.
+internal fun TripInput.localDay(instant: Instant): String? = try {
+    instant.atZone(ZoneId.of(timeZoneId.trim())).toLocalDate().toString()
+} catch (_: DateTimeException) {
+    null
 }
 
 fun TripEntity.toInput(): TripInput = TripInput(

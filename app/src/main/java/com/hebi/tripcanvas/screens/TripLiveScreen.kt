@@ -14,28 +14,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.hebi.tripcanvas.data.BookingRepository
-import com.hebi.tripcanvas.data.ItineraryRepository
 import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TravelJournalRepository
-import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
+import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.data.local.VisitRecordEntity
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
-import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
-import com.hebi.tripcanvas.designsystem.components.TripLoadingState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSecondaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
@@ -48,8 +45,6 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.findNextItineraryItem
 import com.hebi.tripcanvas.domain.isInProgressAt
 import com.hebi.tripcanvas.domain.itineraryOrder
-import com.hebi.tripcanvas.domain.summaryTiming
-import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -90,41 +85,42 @@ private val visitClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
     .withResolverStyle(ResolverStyle.STRICT)
 
 @Composable
-fun TripLiveScreen(
-    tripId: String,
-    trips: TripRepository,
-    schedules: ItineraryRepository,
+internal fun TripVisitDetails(
+    data: TripEntity,
+    now: ZonedDateTime,
+    items: List<ItineraryItemEntity>,
+    visits: List<VisitRecordEntity>,
+    drafts: Map<String, String>,
+    onDraft: (String, String) -> Unit,
     journal: TravelJournalRepository,
     bookings: BookingRepository,
-    onBack: () -> Unit,
+    onClose: () -> Unit,
     onBooking: (String) -> Unit,
     onExpenses: () -> Unit,
     onMemories: () -> Unit,
     onSchedule: (String) -> Unit,
-    places: PlaceRepository,
+    places: PlaceRepository?,
     onPlaceDetail: (String) -> Unit,
-    onScheduleMap: (String, String) -> Unit,
-    onViewSchedule: (() -> Unit)? = null
+    onScheduleMap: (String, String) -> Unit
 ) {
+    val tripId = data.id
     val palette = TripDesign.palette
-    val trip by remember(tripId) { trips.observeTrip(tripId) }.collectAsState(initial = null)
-    val items by remember(tripId) { schedules.observeTrip(tripId) }.collectAsState(initial = emptyList())
-    val visits by remember(tripId) { journal.visits(tripId) }.collectAsState(initial = emptyList())
+    val clock = LocalTripClock.current
     val reservations by remember(tripId) { bookings.observe(tripId) }.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var error by remember(tripId) { mutableStateOf<String?>(null) }
     var savingId by remember(tripId) { mutableStateOf<String?>(null) }
     var editingVisitId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var removingVisitId by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
-    val zone = trip?.let { ZoneId.of(it.timeZoneId) }
-    val now = tripClock(zone)
-    val today = now?.toLocalDate()?.toString()
+    val zone = now.zone
+    val day = now.toLocalDate()
+    val today = day.toString()
     val todays = items.filter { it.date == today }.sortedWith(itineraryOrder)
     val visitsByItem = visits.mapNotNull { visit -> visit.itineraryItemId?.let { it to visit } }.toMap()
     val visitedIds = visitsByItem.keys
     val visitedToday = todays.count { it.id in visitedIds }
-    val next = now?.let { findNextItineraryItem(todays, it.zone.id, it.toInstant(), visitedIds) }
-    val todayReservations = if (today == null) emptyList() else bookingRows(reservations, today, "all")
+    val next = findNextItineraryItem(todays, zone.id, now.toInstant(), visitedIds)
+    val todayReservations = bookingRows(reservations, today, "all")
 
     fun saveVisit(itemId: String, failureMessage: String, action: suspend () -> String?) {
         if (savingId != null) return
@@ -143,186 +139,136 @@ fun TripLiveScreen(
         }
     }
 
-    TripPageFrame(
-        title = "오늘의 여행",
-        onBack = onBack,
-        contentSpacing = TripSpacing.md,
-        bottomAction = {
-            if (trip != null) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                ) {
-                    TripSecondaryButton(label = "빠른 지출 등록", onClick = onExpenses, enabled = savingId == null)
-                    TripSecondaryButton(label = "방문·사진 기록", onClick = onMemories, enabled = savingId == null)
-                }
-            }
-        }
+    val totalDays = ChronoUnit.DAYS.between(LocalDate.parse(data.startDate), LocalDate.parse(data.endDate)) + 1
+    val dayNumber = ChronoUnit.DAYS.between(LocalDate.parse(data.startDate), day) + 1
+    TripSectionHeading(title = "오늘의 일정", supportingText = "${tripDateLabel(today)} · 다음 일정 우선, 나머지는 시각순")
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
     ) {
-        val data = trip
-        if (data == null || now == null || today == null) {
-            TripLoadingState("여행 정보를 불러오는 중")
-        } else {
-            val day = now.toLocalDate()
-            val start = LocalDate.parse(data.startDate)
-            val end = LocalDate.parse(data.endDate)
-            val outsideTrip = day.isBefore(start) || day.isAfter(end)
-            Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
-                TripSectionHeading(title = data.title, supportingText = tripZoneLabel(now))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                ) {
-                    Text(tripDateLabel(today), style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                    if (!outsideTrip) {
-                        val totalDays = ChronoUnit.DAYS.between(start, end) + 1
-                        val dayNumber = ChronoUnit.DAYS.between(start, day) + 1
-                        TripStatusTag("Day $dayNumber / $totalDays", tone = TripStatusTone.Accent)
+        TripStatusTag("Day $dayNumber / $totalDays", tone = TripStatusTone.Accent)
+        Text("방문 완료 $visitedToday / ${todays.size}", color = palette.textSecondary)
+    }
+    error?.let { TripErrorState(title = "방문 기록 오류", description = it) }
+    // Keep overdue items actionable without presenting them as upcoming.
+    val first = next ?: todays.firstOrNull { it.id !in visitedIds }
+    val upcoming = if (next?.isInProgressAt(now) == true) {
+        todays.firstOrNull { row ->
+            row.id !in visitedIds && row.startTime?.let { LocalTime.parse(it).isAfter(now.toLocalTime()) } == true
+        }
+    } else next
+    val ordered = if (first == null) todays else todays.sortedByDescending { it.id == first.id }
+    if (first == null) {
+        Text("예정된 다음 일정이 없습니다.", color = palette.textSecondary)
+    }
+    ordered.forEach { item ->
+        // The same item keeps its draft if a clock tick moves it down the list.
+        key(tripId, item.id) {
+            LiveScheduleCard(
+                item = item,
+                visit = visitsByItem[item.id],
+                zone = now.zone,
+                featured = first?.id == item.id,
+                nextLabel = when {
+                    item.id !in visitedIds && item.isInProgressAt(now) -> "진행 중"
+                    upcoming?.id == item.id -> "다음 일정"
+                    else -> null
+                },
+                savingId = savingId,
+                visitNote = drafts[item.id].orEmpty(),
+                onNote = { onDraft(item.id, it) },
+                onCheckIn = { note ->
+                    saveVisit(item.id, "방문 기록을 저장하지 못했습니다.") {
+                        if (clock.instant().atZone(zone).toLocalDate() != day) {
+                            "날짜가 바뀌었습니다. 일정을 다시 확인해 주세요."
+                        } else if (journal.checkIn(tripId, item.id, note)) {
+                            onDraft(item.id, "")
+                            null
+                        } else "이미 방문한 일정이거나 일정을 찾을 수 없습니다."
                     }
-                }
-            }
-
-            error?.let { TripErrorState(title = "방문 기록 오류", description = it) }
-            if (outsideTrip) {
-                TripEmptyState(
-                    title = "오늘은 여행 기간 밖입니다.",
-                    description = data.summaryTiming(now.toInstant()) + "\n" + tripDateRange(data.startDate, data.endDate),
-                    actionLabel = "일정 보기",
-                    onAction = onViewSchedule
-                )
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
-                ) {
-                    TripSectionHeading(title = "오늘의 일정")
-                    if (todays.isNotEmpty()) {
-                        Text(
-                            "방문 완료 $visitedToday / ${todays.size}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary
-                        )
-                    }
-                }
-                if (todays.isEmpty()) {
-                    TripEmptyState(
-                        title = "오늘 등록된 일정이 없습니다.",
-                        description = "다른 날짜의 일정을 확인하거나 새 일정을 추가해 보세요.",
-                        actionLabel = "일정 보기",
-                        onAction = onViewSchedule
+                },
+                onEditVisit = { editingVisitId = it },
+                onRemoveVisit = { removingVisitId = it },
+                onSchedule = { onSchedule(item.id) },
+                placeLink = {
+                    schedulePlace(places, tripId, item.placeId)?.scheduleLink(
+                        onMap = { onScheduleMap(item.date, it) },
+                        onDetail = onPlaceDetail
                     )
-                } else {
-                    // Keep overdue items actionable without presenting them as upcoming.
-                    val first = next ?: todays.firstOrNull { it.id !in visitedIds }
-                val upcoming = if (next?.isInProgressAt(now) == true) {
-                    todays.firstOrNull { row ->
-                        row.id !in visitedIds && row.startTime?.let { LocalTime.parse(it).isAfter(now.toLocalTime()) } == true
-                    }
-                } else next
-                    val ordered = if (first == null) todays else todays.sortedByDescending { it.id == first.id }
-                    if (first == null) {
-                        Text("예정된 다음 일정이 없습니다.", color = palette.textSecondary)
-                    }
-                    ordered.forEach { item ->
-                        // The same item keeps its draft if a clock tick moves it down the list.
-                        key(tripId, item.id) {
-                            LiveScheduleCard(
-                                item = item,
-                                visit = visitsByItem[item.id],
-                                zone = now.zone,
-                                featured = first?.id == item.id,
-                                nextLabel = when {
-                                    item.id !in visitedIds && item.isInProgressAt(now) -> "진행 중"
-                                    upcoming?.id == item.id -> "다음 일정"
-                                    else -> null
-                                },
-                                savingId = savingId,
-                                onCheckIn = { note ->
-                                    saveVisit(item.id, "방문 기록을 저장하지 못했습니다.") {
-                                        if (journal.checkIn(tripId, item.id, note)) null
-                                        else "이미 방문한 일정이거나 일정을 찾을 수 없습니다."
+                }
+            )
+        }
+    }
+    Text(
+        "방문 기록은 버튼을 눌렀을 때만 저장합니다. 위치를 자동 수집하지 않습니다.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.textSecondary
+    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+    ) {
+        TripSecondaryButton("빠른 지출 등록", onExpenses, enabled = savingId == null)
+        TripSecondaryButton("방문·사진 기록", onMemories, enabled = savingId == null)
+    }
+    TripSectionHeading(title = "오늘의 예약")
+    if (todayReservations.isEmpty()) {
+        Text("오늘 예정된 예약이 없습니다.", color = palette.textSecondary)
+    } else {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        todayReservations.forEach { booking ->
+            key(booking.id) {
+                val documents by remember(booking.id, bookings) {
+                    bookings.attachments(booking.id)
+                }.collectAsState(initial = emptyList())
+                var openError by remember { mutableStateOf<String?>(null) }
+                var opening by remember { mutableStateOf(false) }
+                val openScope = rememberCoroutineScope()
+                TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(TripSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                    ) {
+                        Text(bookingListLabel(booking.title, booking.referenceNumber),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(booking.startAtLocal?.substringAfter("T")?.take(5) ?: "시간 미정",
+                            color = palette.textSecondary)
+                        TripSecondaryButton(
+                            label = "예약 상세·편집",
+                            onClick = { onBooking(booking.id) },
+                            enabled = savingId == null
+                        )
+                        documents.forEach { document ->
+                            TripSecondaryButton(
+                                label = "파일 열기 · " + bookingListLabel(document.displayName, booking.referenceNumber),
+                                onClick = {
+                                    if (!opening) {
+                                        opening = true
+                                        openError = null
+                                        openScope.launch {
+                                            try {
+                                                openError = openBookingFile(context, document, lifecycle)
+                                            } finally {
+                                                opening = false
+                                            }
+                                        }
                                     }
                                 },
-                                onEditVisit = { editingVisitId = it },
-                                onRemoveVisit = { removingVisitId = it },
-                                onSchedule = { onSchedule(item.id) },
-                                placeLink = {
-                                    schedulePlace(places, tripId, item.placeId)?.scheduleLink(
-                                        onMap = { onScheduleMap(item.date, it) },
-                                        onDetail = onPlaceDetail
-                                    )
-                                }
+                                enabled = savingId == null && !opening
                             )
                         }
-                    }
-                    Text(
-                        "방문 기록은 버튼을 눌렀을 때만 저장합니다. 위치를 자동 수집하지 않습니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
-                    )
-                }
-            }
-
-            TripSectionHeading(title = "오늘의 예약")
-            if (todayReservations.isEmpty()) {
-                Text("오늘 예정된 예약이 없습니다.", color = palette.textSecondary)
-            } else {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val lifecycle = LocalLifecycleOwner.current.lifecycle
-                todayReservations.forEach { booking ->
-                    key(booking.id) {
-                        val documents by remember(booking.id, bookings) {
-                            bookings.attachments(booking.id)
-                        }.collectAsState(initial = emptyList())
-                        var openError by remember { mutableStateOf<String?>(null) }
-                        var opening by remember { mutableStateOf(false) }
-                        val openScope = rememberCoroutineScope()
-                        TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(TripSpacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-                            ) {
-                                Text(bookingListLabel(booking.title, booking.referenceNumber),
-                                    style = MaterialTheme.typography.titleMedium)
-                                Text(booking.startAtLocal?.substringAfter("T")?.take(5) ?: "시간 미정",
-                                    color = palette.textSecondary)
-                                TripSecondaryButton(
-                                    label = "예약 상세·편집",
-                                    onClick = { onBooking(booking.id) },
-                                    enabled = savingId == null
-                                )
-                                documents.forEach { document ->
-                                    TripSecondaryButton(
-                                        label = "파일 열기 · " + bookingListLabel(document.displayName, booking.referenceNumber),
-                                        onClick = {
-                                            if (!opening) {
-                                                opening = true
-                                                openError = null
-                                                openScope.launch {
-                                                    try {
-                                                        openError = openBookingFile(context, document, lifecycle)
-                                                    } finally {
-                                                        opening = false
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        enabled = savingId == null && !opening
-                                    )
-                                }
-                                openError?.let { Text(it, color = palette.error) }
-                            }
-                        }
+                        openError?.let { Text(it, color = palette.error) }
                     }
                 }
             }
         }
     }
+    TripSecondaryButton("목록 접기", onClose, Modifier.fillMaxWidth(), enabled = savingId == null)
 
     val editing = visits.firstOrNull { it.id == editingVisitId }
-    if (editing != null && zone != null) {
+    if (editing != null) {
         EditVisitTimeDialog(
             visit = editing,
             zone = zone,
@@ -362,6 +308,8 @@ private fun LiveScheduleCard(
     featured: Boolean,
     nextLabel: String?,
     savingId: String?,
+    visitNote: String,
+    onNote: (String) -> Unit,
     onCheckIn: (String) -> Unit,
     onEditVisit: (String) -> Unit,
     onRemoveVisit: (String) -> Unit,
@@ -380,8 +328,8 @@ private fun LiveScheduleCard(
             ) {
                 when {
                     visit != null -> TripStatusTag("방문 완료", tone = TripStatusTone.Success)
-                nextLabel != null -> TripStatusTag(nextLabel, tone = TripStatusTone.Accent)
-                    featured -> TripStatusTag("미방문 일정")
+                    nextLabel != null -> TripStatusTag(nextLabel, tone = TripStatusTone.Accent)
+                    featured -> TripStatusTag("방문 기록 없음")
                 }
                 Text(
                     item.startTime ?: "시간 미정",
@@ -416,12 +364,11 @@ private fun LiveScheduleCard(
                     )
                 }
             } else {
-                var visitNote by rememberSaveable(item.id) { mutableStateOf("") }
                 var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
                 if (featured || expanded || visitNote.isNotEmpty()) {
                     TripTextField(
                         value = visitNote,
-                        onValueChange = { if (savingId == null && it.length <= 2000) visitNote = it },
+                        onValueChange = { if (savingId == null && it.length <= 2000) onNote(it) },
                         label = "방문 메모 (선택)",
                         supportingText = "최대 2,000자",
                         singleLine = false
@@ -436,7 +383,7 @@ private fun LiveScheduleCard(
                         horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                     ) {
-                        TripSecondaryButton("일정 상세", onSchedule, enabled = savingId == null)
+                        TripSecondaryButton("일정 수정", onSchedule, enabled = savingId == null)
                         placeLink()?.let { place ->
                             TripSecondaryButton(
                                 label = place.label,
@@ -458,7 +405,7 @@ private fun LiveScheduleCard(
 }
 
 @Composable
-private fun EditVisitTimeDialog(
+internal fun EditVisitTimeDialog(
     visit: VisitRecordEntity,
     zone: ZoneId,
     onDismiss: () -> Unit,

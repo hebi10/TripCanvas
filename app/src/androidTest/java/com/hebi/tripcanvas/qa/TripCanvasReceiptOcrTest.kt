@@ -81,7 +81,7 @@ class TripCanvasReceiptOcrTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 try {
-                    tap(By.text(tripName), tripName, "여행 요약")
+                    tap(By.text(tripName), tripName, "여행 일정")
                     tap(By.desc("경비·정산 열기"), "경비·정산 열기", "+ 지출 추가")
                     tap(By.text("+ 지출 추가"), "+ 지출 추가", "지출 정보")
                     awaitVisible(By.text("금액 *"), "금액 *")

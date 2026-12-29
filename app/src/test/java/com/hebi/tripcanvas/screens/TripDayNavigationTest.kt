@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripDayNavigationTest {
+    @Test fun onlyUpcomingTripsResumeTheLastEditedDate() {
+        val first = LocalDate.parse("2027-05-14")
+        val end = first.plusDays(2)
+        val second = first.plusDays(1)
+        assertEquals(second, initialScheduleDate(first, end, first.minusDays(5), second.toString()))
+        assertEquals(first, initialScheduleDate(first, end, first.minusDays(2), "2027-05-01"))
+        assertEquals(first, initialScheduleDate(first, end, first, end.toString()))
+        assertEquals(second, initialScheduleDate(first, end, second, first.toString()))
+        assertEquals(end, initialScheduleDate(first, end, end.plusDays(2), first.toString()))
+    }
+
     @Test fun dateStripClipsToStartAndEndOfTrip() {
         val start = LocalDate.parse("2026-11-20")
         val end = LocalDate.parse("2026-11-22")

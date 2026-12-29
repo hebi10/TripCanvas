@@ -136,5 +136,14 @@ class SettlementRulesTest {
         val another = calculateSettlement("KRW", listOf(first, second), listOf(expense()), emptyList())
         assertFalse(another.readyToConfirm)
         assertEquals(1, another.unallocated)
+        assertEquals(rateMissing.id, report.firstMissingRateId)
+        assertEquals(expense().id, another.firstMissingSplitId)
+        assertEquals(expense().id, completedFocus(another, null).expenseToReview)
+        val mixed = calculateSettlement(
+            "KRW", listOf(first, second),
+            listOf(expense().copy(id = "split"), rateMissing.copy(id = "rate")), emptyList()
+        )
+        assertEquals("rate", completedFocus(mixed, null).expenseToReview)
+        assertEquals("split", mixed.firstMissingSplitId)
     }
 }

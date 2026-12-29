@@ -16,6 +16,8 @@ import com.hebi.tripcanvas.data.local.TripDatabase
 import com.hebi.tripcanvas.data.tripPreferencesRepository
 import com.hebi.tripcanvas.designsystem.theme.TripThemeMode
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -54,11 +56,13 @@ class TripCanvasFirstLaunchTest {
                 navigator.clickVisible(By.text("첫 여행 만들기"), "첫 여행 만들기", "여행 기본 정보")
                 awaitVisible(By.text("여행 기본 정보"), "create form")
                 capture("02-create-trip-light")
-                val startDate = By.textStartsWith("시작일 *")
-                awaitVisible(startDate, "start date")
+                val startDate = By.text("시작일 *  선택")
+                awaitVisible(startDate, "unselected start date")
+                awaitVisible(By.text("종료일 *  선택"), "unselected end date")
                 navigator.clickVisible(startDate, "시작일", "취소")
                 capture("02a-create-trip-date-picker")
                 navigator.clickVisible(By.text("취소"), "날짜 선택 취소")
+                awaitVisible(startDate, "cancel leaves the date unselected")
                 awaitVisible(By.text("현지 설정"), "local settings")
                 navigator.clickVisible(By.text("시간대·통화 변경"), "현지 설정 펼치기")
                 awaitVisible(By.text("서울"), "Seoul time zone shortcut")
@@ -70,6 +74,12 @@ class TripCanvasFirstLaunchTest {
                 awaitVisible(By.text("여행 제목은 1~80자로 입력해 주세요."), "required title validation")
                 assertEquals(0, runBlocking { database.backupDao().snapshot().trips.size })
                 capture("02d-create-trip-required-title")
+                awaitVisible(By.text("시작일을 선택해 주세요."), "required start date")
+                awaitVisible(By.text("종료일을 선택해 주세요."), "required end date")
+                val tokyo = ZoneId.of("Asia/Tokyo")
+                val beforeTap = LocalDate.now(tokyo)
+                navigator.clickVisible(By.text("오늘 하루"), "현지 당일치기 선택")
+                val afterTap = LocalDate.now(tokyo)
                 awaitVisible(By.text("여행 기본 정보"), "top of create form")
                 val field = device.findObjects(By.clazz("android.widget.EditText"))
                     .filter { it.visibleBounds.height() > 0 }
@@ -78,21 +88,29 @@ class TripCanvasFirstLaunchTest {
                 field.setText(tripTitle)
                 awaitVisible(By.text(tripTitle), "entered trip title")
                 awaitVisible(By.text("여행 만들기"), "create submit")
-                navigator.clickVisible(By.text("여행 만들기"), "여행 만들기", "여행 요약")
-                awaitVisible(By.text("여행 요약"), "new workspace")
+                navigator.clickVisible(By.text("여행 만들기"), "여행 만들기", "여행 일정")
+                awaitVisible(By.text("여행 일정"), "new trip timeline")
+                awaitVisible(By.text("+ 일정 추가"), "first schedule action")
                 val trips = runBlocking { database.backupDao().snapshot().trips }
                 assertEquals(1, trips.size)
-                assertEquals(tripTitle, trips.single().title)
-                assertEquals("Asia/Tokyo", trips.single().timeZoneId)
+                val trip = trips.single()
+                assertEquals(tripTitle, trip.title)
+                assertEquals("Asia/Tokyo", trip.timeZoneId)
+                assertTrue(trip.startDate in setOf(beforeTap.toString(), afterTap.toString()))
+                assertEquals(trip.startDate, trip.endDate)
                 capture("03-new-trip-workspace")
                 device.pressBack()
                 awaitVisible(By.text("내 여행"), "return to home")
                 awaitVisible(By.text(tripTitle), "saved trip on home")
+                device.waitForIdle()
+                assertFalse(device.hasObject(By.text("오늘의 여행 열기")))
+                assertFalse(device.hasObject(By.text("오늘 일정 보기")))
                 capture("04-first-created-trip-home")
             }
             ActivityScenario.launch(MainActivity::class.java).use {
                 awaitVisible(By.text("내 여행"), "reopened home")
                 awaitVisible(By.text(tripTitle), "persisted trip")
+                assertFalse(device.hasObject(By.text("오늘 일정 보기")))
                 assertTrue(runBlocking { preferences.preferences.first().onboardingCompleted })
                 assertFalse(device.hasObject(By.text("여행 시작")))
                 capture("05-reopened-home")
