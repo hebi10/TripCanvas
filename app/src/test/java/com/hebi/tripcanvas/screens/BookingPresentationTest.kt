@@ -1,10 +1,25 @@
 package com.hebi.tripcanvas.screens
 
 import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
+import com.hebi.tripcanvas.data.local.BookingEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BookingPresentationTest {
+    @Test fun dayAndTypeFiltersUseTheSameLocalDateAsTheSummary() {
+        val stay = BookingEntity(
+            "stay", "trip", "LODGING", "숙소", "2027-05-15T00:00", "", "", 1L, 1L
+        )
+        val flight = stay.copy(id = "plane", type = "FLIGHT", startAtLocal = "2027-05-15T23:59:00")
+        val previous = stay.copy(id = "old", startAtLocal = "2027-05-14T23:59")
+        val flexible = stay.copy(id = "none", startAtLocal = null)
+        val all = listOf(previous, stay, flight, flexible)
+        assertEquals(listOf(stay, flight), bookingRows(all, "2027-05-15", "all"))
+        assertEquals(listOf(stay), bookingRows(all, "2027-05-15", "LODGING"))
+        assertEquals(emptyList<BookingEntity>(), bookingRows(all, "2027-05-16", "all"))
+        assertEquals(all, bookingRows(all, null, "all"))
+    }
+
     @Test fun formatsLocalDateWithoutTimezoneConversion() {
         assertEquals("2026.11.11 (수) 14:00", bookingDateLabel("2026-11-11T14:00"))
         assertEquals("2026.11.11 (수) 14:00", bookingDateLabel("2026-11-11T14:00:00"))

@@ -13,12 +13,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,14 +55,10 @@ import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
 import com.hebi.tripcanvas.data.local.BookingEntity
 import com.hebi.tripcanvas.designsystem.components.TripChoiceChip
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
-import com.hebi.tripcanvas.designsystem.components.TripDivider
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
-import com.hebi.tripcanvas.designsystem.components.TripStatusTag
-import com.hebi.tripcanvas.designsystem.components.TripStatusTone
-import com.hebi.tripcanvas.designsystem.components.TripSurfacePanel
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
@@ -80,7 +83,8 @@ fun TripBookingsScreen(
     repository: BookingRepository,
     onBack: () -> Unit,
     onCreate: () -> Unit,
-    onEdit: (String) -> Unit
+    onEdit: (String) -> Unit,
+    initialDate: String? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -92,7 +96,8 @@ fun TripBookingsScreen(
     var fileState by remember(tripId) { mutableStateOf<BookingFileState?>(null) }
     val busy = deleting || fileState != null || checking
     var error by remember { mutableStateOf<String?>(null) }
-    var filter by rememberSaveable(tripId) { mutableStateOf("all") }
+    var day by rememberSaveable(tripId, initialDate) { mutableStateOf(initialDate) }
+    var filter by rememberSaveable(tripId, initialDate) { mutableStateOf("all") }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (fileState == BookingFileState.Viewing) fileState = null
@@ -143,16 +148,24 @@ fun TripBookingsScreen(
         }
     ) {
         ArchiveContent(reservations, "예약 자료") { bookings ->
-            val filtered = bookings.filter { filter == "all" || it.type == filter }
-            TripSectionHeading(
-                title = "예약 " + bookings.size + "건",
-                supportingText = "예약 일시는 여행지의 현지 시각입니다."
-            )
+            val filtered = bookingRows(bookings, day, filter)
+            TripSectionHeading(title = "예약 ${filtered.size}건", supportingText = day?.let(::tripDateLabel))
+            if (day != null) {
+                TextButton(enabled = !busy, onClick = {
+                    day = null
+                    filter = "all"
+                }) { Text("전체 예약 보기", color = TripDesign.palette.primaryAction) }
+            }
             BookingFilters(filter, enabled = !busy, onSelect = { filter = it })
             if (filtered.isEmpty()) {
                 TripEmptyState(
-                    if (bookings.isEmpty()) "등록된 예약이 없습니다" else "선택한 유형의 예약이 없습니다",
+                    when {
+                        bookings.isEmpty() -> "등록된 예약이 없습니다"
+                        day != null && filter == "all" -> "이 날짜에는 예약이 없습니다"
+                        else -> "선택한 유형의 예약이 없습니다"
+                    },
                     if (bookings.isEmpty()) "예약을 작성하면서 PDF나 이미지를 첨부할 수 있어요."
+                    else if (day != null) "전체 예약을 보거나 새 예약을 추가해 주세요."
                     else "다른 유형을 선택하거나 새 예약을 추가해 주세요."
                 )
             }
@@ -309,63 +322,79 @@ private fun BookingListCard(
             .map { it.size }
             .catch { emit(-1) }
     }.collectAsState(initial = null)
-    TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
+    val type = BookingType.valueOf(booking.type)
+    val categoryIcon = when (type) {
+        BookingType.FLIGHT -> Icons.AutoMirrored.Outlined.Send
+        BookingType.LODGING -> Icons.Outlined.Home
+        BookingType.TRANSIT -> Icons.Outlined.Place
+        BookingType.ADMISSION -> Icons.Outlined.DateRange
+        BookingType.OTHER -> Icons.AutoMirrored.Outlined.List
+    }
+    val count = attachmentCount
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = palette.surfaceSubtle
+    ) {
         Column {
-            Column(
-                modifier = Modifier.fillMaxWidth().clickable(
-                    enabled = !busy, role = Role.Button, onClickLabel = "예약 상세·편집", onClick = onEdit
-                ).padding(TripSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        enabled = !busy,
+                        role = Role.Button,
+                        onClickLabel = "예약 상세·편집",
+                        onClick = onEdit
+                    )
+                    .padding(
+                        start = TripSpacing.md, top = TripSpacing.sm,
+                        end = TripSpacing.xs, bottom = TripSpacing.sm
+                    ),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                ArchiveSymbol(categoryIcon, palette.primaryAction)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
                 ) {
-                    Box(Modifier.weight(1f)) {
-                        TripStatusTag(BookingType.valueOf(booking.type).label, TripStatusTone.Accent)
-                    }
-                    BookingMenu(title, enabled = !busy, onDelete = onDelete)
-                }
-                Text(title, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
-                Text(
-                    if (booking.startAtLocal.isNullOrBlank()) "일시 미정"
-                    else "예약 일정 · " + bookingDateLabel(booking.startAtLocal),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                if (booking.referenceNumber.isNotBlank()) {
+                    Text(type.label, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                     Text(
-                        "확인번호 등록됨 · 목록에서 비공개",
-                        style = MaterialTheme.typography.bodySmall,
+                        if (booking.startAtLocal.isNullOrBlank()) "일시 미정"
+                        else "예약 일정 · " + bookingDateLabel(booking.startAtLocal),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary
                     )
                 }
+                BookingMenu(title, enabled = !busy, onDelete = onDelete)
             }
-            TripDivider(Modifier.padding(horizontal = TripSpacing.md))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = TripSpacing.md, vertical = TripSpacing.xs),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-            ) {
-                val count = attachmentCount
-                Text(
-                    when {
-                        count == null || loading -> "첨부 확인 중"
-                        count < 0 -> "첨부 수 확인 불가"
-                        else -> bookingAttachmentLabel(count)
-                    },
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                if (count != null && count > 0) {
-                    TextButton(
-                        onClick = onAttachment,
-                        enabled = !busy,
-                        modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)
-                    ) {
-                        Text(if (count == 1) "첨부 열기" else "첨부 선택", color = palette.primaryAction)
+            if (count != 0 || loading) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(
+                        start = TripSpacing.md, end = TripSpacing.md, bottom = TripSpacing.xs
+                    ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                ) {
+                    Text(
+                        when {
+                            count == null || loading -> "첨부 확인 중"
+                            count < 0 -> "첨부 수 확인 불가"
+                            else -> bookingAttachmentLabel(count)
+                        },
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
+                    if (count != null && count > 0) {
+                        TextButton(
+                            onClick = onAttachment,
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = TripSizes.minimumTouchTarget)
+                        ) {
+                            Text(if (count == 1) "첨부 열기" else "첨부 선택", color = palette.primaryAction)
+                        }
                     }
                 }
             }

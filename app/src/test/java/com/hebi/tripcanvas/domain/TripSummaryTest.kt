@@ -98,6 +98,22 @@ class TripSummaryTest {
         assertEquals("오늘의 여행", focus(past).action.label)
     }
 
+    @Test fun focusKeepsTheCurrentVisitUntilItsEndInTripLocalTime() {
+        val market = item.copy(id = "market", startTime = "09:30", endTime = "11:00")
+        fun focus(utc: String, visited: Set<String> = emptySet()) = todayFocus(
+            listOf(item, market), visited, trip.timeZoneId, Instant.parse(utc)
+        )
+        assertEquals("다음 일정 · 09:30", focus("2027-05-14T23:45:00Z").detail)
+        for (utc in listOf("00:30:00", "00:31:00", "01:30:00", "01:59:59")) {
+            val current = focus("2027-05-15T${utc}Z")
+            assertEquals(market.id, current.nextScheduleId)
+            assertEquals("진행 중 · 09:30–11:00", current.detail)
+        }
+        assertEquals(item.id, focus("2027-05-15T01:30:00Z", setOf(market.id)).nextScheduleId)
+        assertEquals(item.id, focus("2027-05-15T02:00:00Z").nextScheduleId)
+        assertEquals(TripSummaryAction.Today, focus("2027-05-15T02:00:00Z", setOf(item.id)).action)
+    }
+
     @Test fun overflowInParticipantsTotalsStillOffersSettlementReview() {
         val review = completedTripFocus("previous") { throw ArithmeticException("long overflow") }
         assertEquals(TripSummaryAction.Settlement, review.action)

@@ -41,7 +41,7 @@ internal fun ScheduleDateChips(
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (LocalDensity.current.fontScale >= 1.4f) {
+        if (LocalDensity.current.fontScale >= 1.3f) {
             val count = options.size + if (includeAll) 1 else 0
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),

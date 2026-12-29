@@ -94,7 +94,10 @@ class TripCanvas3AMapTest {
                 click("일정·지도 열기")
                 awaitText("여행 일정")
                 awaitText("11/11 수")
-                navigator.clickVisible(By.desc("지도 보기"), "지도 보기", "여행 지도")
+                val split = device.hasObject(By.text("여행 지도"))
+                if (!split) {
+                    navigator.clickVisible(By.desc("지도 보기"), "지도 보기", "여행 지도")
+                }
                 click("전체")
                 awaitText("여행 지도")
                 awaitRenderedMapPins(scenario)
@@ -105,8 +108,18 @@ class TripCanvas3AMapTest {
                 capture("03-initial-map-light")
                 recordInitialMapRenderStatus()
                 capture("03-map-all-light")
+                click("지도 정보")
+                awaitText("OpenStreetMap 저작권 및 라이선스")
+                click("닫기")
                 val widthDp = (device.displayWidth / context.resources.displayMetrics.density).toInt()
-                if (classifyWindowWidth(widthDp) != TripWindowWidth.Compact) {
+                if (split) {
+                    val timeline = device.wait(Until.findObject(By.text("여행 일정")), 5000)
+                        ?: throw AssertionError("나란히 표시되는 여행 일정 제목이 없습니다.")
+                    val map = device.wait(Until.findObject(By.text("여행 지도")), 5000)
+                        ?: throw AssertionError("나란히 표시되는 여행 지도 제목이 없습니다.")
+                    assertTrue("타임라인은 지도 왼쪽에 표시되어야 합니다.",
+                        timeline.visibleBounds.right <= map.visibleBounds.left)
+                } else if (classifyWindowWidth(widthDp) != TripWindowWidth.Compact) {
                     val listHeader = device.wait(
                         Until.findObject(By.text("장소 3개")), 5000
                     ) ?: throw AssertionError("태블릿 장소 패널 헤더를 찾지 못했습니다.")
@@ -161,6 +174,10 @@ class TripCanvas3AMapTest {
                 device.click(tapX, tapY)
                 awaitText("지도 선택 · 제주국제공항")
                 capture("04a-pin-tap-selected")
+                click("일정 편집")
+                awaitText("일정 제목 *")
+                device.pressBack()
+                awaitText("지도 선택 · 제주국제공항")
                 click("선택 장소 상세")
                 awaitText("공급자: Photon/OSM")
                 capture("04a-pin-tap-detail")
@@ -276,7 +293,7 @@ class TripCanvas3AMapTest {
     private fun recordInitialMapRenderStatus() {
         // The style and the pin source can exist before the background has rendered.
         // Do not label a network-dependent screenshot as fully rendered without the UI signal.
-        val ready = By.textStartsWith("지도: OpenFreeMap")
+        val ready = By.desc("지도 렌더링 완료 · OpenFreeMap · OpenStreetMap")
         val delayed = By.textStartsWith("지도 로딩이 지연되고 있습니다.")
         val failed = By.textStartsWith("지도를 불러오지 못했습니다.")
         val loading = By.textStartsWith("지도를 불러오는 중입니다.")
@@ -480,8 +497,11 @@ class TripCanvas3AMapTest {
         throw AssertionError("Expected UI text missing: $text")
     }
 
-    private fun uiSelector(text: String) =
-        if (text.endsWith(" 열기") || text == "저장 장소 관리") By.desc(text) else By.text(text)
+    private fun uiSelector(text: String) = when {
+        text.endsWith(" 열기") || text.startsWith("지도 선택 · ") -> By.desc(text)
+        text in setOf("저장 장소 관리", "지도 정보", "지도 다시 불러오기", "선택 장소 상세") -> By.desc(text)
+        else -> By.text(text)
+    }
 
     private fun click(text: String) {
         awaitText(text)

@@ -1,6 +1,15 @@
 package com.hebi.tripcanvas.screens
 
 import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
+import com.hebi.tripcanvas.data.local.BookingEntity
+
+internal fun bookingRows(bookings: List<BookingEntity>, day: String?, type: String): List<BookingEntity> {
+    if (day == null && type == "all") return bookings
+    return bookings.filter { booking ->
+        (day == null || booking.startAtLocal?.substringBefore('T') == day) &&
+            (type == "all" || booking.type == type)
+    }
+}
 
 // Keep the natural widths when all six chips fit. Otherwise use equal-width columns.
 internal fun bookingFilterColumnWidths(chips: List<Int>, width: Int, gap: Int): List<Int> {

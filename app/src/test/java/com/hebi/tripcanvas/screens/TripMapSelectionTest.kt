@@ -1,10 +1,26 @@
 package com.hebi.tripcanvas.screens
 
 import com.hebi.tripcanvas.data.local.PlaceEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TripMapSelectionTest {
+    @Test fun placeReadFailureLeavesTheVisitWithoutAnOptionalPlace() = runBlocking {
+        val unavailable = summaryPlace { flow { throw IllegalStateException("lookup failed") } }
+        assertEquals(null, unavailable.first())
+    }
+
+    @Test(expected = CancellationException::class)
+    fun leavingTheScreenStillCancelsThePlaceLookup() {
+        runBlocking {
+            summaryPlace { throw CancellationException("screen left") }.first()
+        }
+    }
+
     @Test fun locationCountsUseVisibleCoordinatesAndKeepTheFirstMissingPlaceInListOrder() {
         val origin = PlaceEntity(
             id = "origin", tripId = "trip", name = "Origin", address = "", note = "",
@@ -22,6 +38,21 @@ class TripMapSelectionTest {
         assertEquals(listOf("no-lat", "missing", "no-lng"), unlocated.map { it.id })
         assertEquals(0, listOf(origin).count { !it.hasMapCoordinates() })
         assertEquals(1, listOf(missing).count { !it.hasMapCoordinates() })
+    }
+
+    @Test fun itineraryLinkOpensDetailsForAnAddressAndTheMapOnlyForAPin() {
+        val place = PlaceEntity("p", "t", "시장", "제주", "", null, null, 0L, 0L)
+        val actions = mutableListOf<String>()
+        fun link(row: PlaceEntity) = row.scheduleLink(
+            onMap = { actions.add("map-$it") }, onDetail = { actions.add("detail-$it") }
+        )
+        val address = link(place)
+        assertEquals("장소 상세", address.label)
+        address.open()
+        val located = link(place.copy(latitude = 33.5, longitude = 126.5))
+        assertEquals("지도에서 보기", located.label)
+        located.open()
+        assertEquals(listOf("detail-p", "map-p"), actions)
     }
 
     @Test fun selectedPlaceIsPreservedWithinCurrentDateFilter() {

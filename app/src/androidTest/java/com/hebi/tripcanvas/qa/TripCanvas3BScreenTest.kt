@@ -114,8 +114,8 @@ class TripCanvas3BScreenTest {
                 device.pressBack()
                 navigator.clickVisible(By.desc("동행자 정산 보기"), "동행자 정산 보기")
                 awaitText("정산 제안 1건")
-                awaitText("현지 → 민재")
-                awaitText("KRW 6,600")
+                awaitText("보낼 사람 현지, 받을 사람 민재, 보낼 금액 KRW 6,600")
+
                 capture("05-settlement-light")
                 awaitText("참가자별 지불·부담")
                 capture("05a-settlement-member-detail")
@@ -130,7 +130,7 @@ class TripCanvas3BScreenTest {
                 click("닫기")
                 awaitText("검토 완료 취소")
                 setReview(db, completed = false)
-                awaitText("현지 → 민재")
+                awaitText("보낼 사람 현지, 받을 사람 민재, 보낼 금액 KRW 6,600")
                 assertFalse(device.hasObject(By.textStartsWith("검토 완료 시각 ")))
                 setReview(db, completed = true)
                 click("10.00 USD · 환율·분담 설정", expectedAfter = "환율 스냅샷")
@@ -268,8 +268,8 @@ class TripCanvas3BScreenTest {
                 click("경비·정산 열기", expectedAfter = "+ 지출 추가")
                 navigator.clickVisible(By.desc("동행자 정산 보기"), "동행자 정산 보기")
                 awaitText("정산 제안 1건")
-                awaitText("현지 → 민재")
-                awaitText("KRW 6,600")
+                awaitText("보낼 사람 현지, 받을 사람 민재, 보낼 금액 KRW 6,600")
+
                 capture("12-settlement-dark")
                 device.executeShellCommand("settings put system font_scale 1.6")
                 SystemClock.sleep(1200)
@@ -357,6 +357,7 @@ class TripCanvas3BScreenTest {
     }
 
     private fun uiSelector(text: String) = when (text) {
+        "보낼 사람 현지, 받을 사람 민재, 보낼 금액 KRW 6,600" -> By.desc(text)
         "경비·정산 열기", "보관함 열기", "예약 열기", "저장 장소 관리" -> By.desc(text)
         else -> By.text(text)
     }

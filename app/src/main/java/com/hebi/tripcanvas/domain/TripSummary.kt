@@ -71,7 +71,8 @@ internal enum class TripSummaryAction(val label: String) {
 internal data class TripSummaryFocus(
     val action: TripSummaryAction,
     val heading: String,
-    val detail: String? = null
+    val detail: String? = null,
+    val nextScheduleId: String? = null
 )
 
 internal fun preparationFocus(schedules: Int, checked: Int, items: Int): TripSummaryFocus = when {
@@ -87,11 +88,18 @@ internal fun todayFocus(
     timeZoneId: String,
     now: Instant
 ): TripSummaryFocus {
-    val date = now.atZone(ZoneId.of(timeZoneId)).toLocalDate().toString()
+    val local = now.atZone(ZoneId.of(timeZoneId))
+    val date = local.toLocalDate().toString()
     val today = schedules.filter { it.date == date }
     val next = findNextItineraryItem(today, timeZoneId, now, visitedIds)
     return when {
-        next != null -> TripSummaryFocus(TripSummaryAction.Visit, next.title, "다음 일정 · ${next.startTime ?: "시간 미정"}")
+        next != null -> TripSummaryFocus(
+            TripSummaryAction.Visit,
+            next.title,
+            if (next.isInProgressAt(local)) "진행 중 · ${next.startTime}–${next.endTime}"
+            else "다음 일정 · ${next.startTime ?: "시간 미정"}",
+            nextScheduleId = next.id
+        )
         today.isEmpty() -> TripSummaryFocus(TripSummaryAction.AddToday, "오늘은 등록한 일정이 없어요")
         today.all { it.id in visitedIds } -> TripSummaryFocus(TripSummaryAction.Memories, "오늘 일정을 모두 방문했어요")
         else -> TripSummaryFocus(TripSummaryAction.Today, "방문하지 않은 일정이 있어요")

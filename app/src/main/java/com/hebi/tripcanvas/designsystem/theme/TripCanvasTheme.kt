@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 
 internal val LocalTripPalette = staticCompositionLocalOf { LightTripPalette }
 
@@ -42,6 +43,10 @@ fun TripCanvasTheme(
         onSecondary = palette.onPrimaryAction,
         secondaryContainer = palette.primaryTint,
         onSecondaryContainer = palette.primaryAction,
+        tertiary = palette.primaryAction,
+        onTertiary = palette.onPrimaryAction,
+        tertiaryContainer = palette.primaryTint,
+        onTertiaryContainer = palette.textPrimary,
         background = palette.background,
         onBackground = palette.textPrimary,
         surface = palette.surface,
@@ -60,7 +65,9 @@ fun TripCanvasTheme(
         inverseOnSurface = palette.surface,
         inversePrimary = if (dark) LightTripPalette.primaryAction else DarkTripPalette.primaryAction,
         error = palette.error,
-        onError = palette.surface
+        onError = if (dark) palette.background else Color.White,
+        errorContainer = if (dark) Color(0xFF422625) else Color(0xFFFBE8E7),
+        onErrorContainer = palette.error
     )
     CompositionLocalProvider(LocalTripPalette provides palette) {
         MaterialTheme(

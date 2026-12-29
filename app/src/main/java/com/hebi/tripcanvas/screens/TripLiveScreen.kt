@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.ItineraryRepository
+import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
@@ -45,6 +46,7 @@ import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.findNextItineraryItem
+import com.hebi.tripcanvas.domain.isInProgressAt
 import com.hebi.tripcanvas.domain.itineraryOrder
 import com.hebi.tripcanvas.domain.summaryTiming
 import com.hebi.tripcanvas.ui.TripPageFrame
@@ -99,6 +101,8 @@ fun TripLiveScreen(
     onExpenses: () -> Unit,
     onMemories: () -> Unit,
     onSchedule: (String) -> Unit,
+    places: PlaceRepository,
+    onPlaceDetail: (String) -> Unit,
     onScheduleMap: (String, String) -> Unit,
     onViewSchedule: (() -> Unit)? = null
 ) {
@@ -120,9 +124,7 @@ fun TripLiveScreen(
     val visitedIds = visitsByItem.keys
     val visitedToday = todays.count { it.id in visitedIds }
     val next = now?.let { findNextItineraryItem(todays, it.zone.id, it.toInstant(), visitedIds) }
-    val todayReservations = if (today == null) emptyList() else reservations.filter {
-        it.startAtLocal?.startsWith(today) == true
-    }
+    val todayReservations = if (today == null) emptyList() else bookingRows(reservations, today, "all")
 
     fun saveVisit(itemId: String, failureMessage: String, action: suspend () -> String?) {
         if (savingId != null) return
@@ -214,6 +216,11 @@ fun TripLiveScreen(
                 } else {
                     // Keep overdue items actionable without presenting them as upcoming.
                     val first = next ?: todays.firstOrNull { it.id !in visitedIds }
+                val upcoming = if (next?.isInProgressAt(now) == true) {
+                    todays.firstOrNull { row ->
+                        row.id !in visitedIds && row.startTime?.let { LocalTime.parse(it).isAfter(now.toLocalTime()) } == true
+                    }
+                } else next
                     val ordered = if (first == null) todays else todays.sortedByDescending { it.id == first.id }
                     if (first == null) {
                         Text("예정된 다음 일정이 없습니다.", color = palette.textSecondary)
@@ -226,7 +233,11 @@ fun TripLiveScreen(
                                 visit = visitsByItem[item.id],
                                 zone = now.zone,
                                 featured = first?.id == item.id,
-                                upcoming = next?.id == item.id,
+                                nextLabel = when {
+                                    item.id !in visitedIds && item.isInProgressAt(now) -> "진행 중"
+                                    upcoming?.id == item.id -> "다음 일정"
+                                    else -> null
+                                },
                                 savingId = savingId,
                                 onCheckIn = { note ->
                                     saveVisit(item.id, "방문 기록을 저장하지 못했습니다.") {
@@ -237,7 +248,12 @@ fun TripLiveScreen(
                                 onEditVisit = { editingVisitId = it },
                                 onRemoveVisit = { removingVisitId = it },
                                 onSchedule = { onSchedule(item.id) },
-                                onMap = { placeId -> onScheduleMap(item.date, placeId) }
+                                placeLink = {
+                                    schedulePlace(places, tripId, item.placeId)?.scheduleLink(
+                                        onMap = { onScheduleMap(item.date, it) },
+                                        onDetail = onPlaceDetail
+                                    )
+                                }
                             )
                         }
                     }
@@ -344,13 +360,13 @@ private fun LiveScheduleCard(
     visit: VisitRecordEntity?,
     zone: ZoneId,
     featured: Boolean,
-    upcoming: Boolean,
+    nextLabel: String?,
     savingId: String?,
     onCheckIn: (String) -> Unit,
     onEditVisit: (String) -> Unit,
     onRemoveVisit: (String) -> Unit,
     onSchedule: () -> Unit,
-    onMap: (String) -> Unit
+    placeLink: @Composable () -> SchedulePlaceLink?
 ) {
     val p = TripDesign.palette
     TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
@@ -364,7 +380,7 @@ private fun LiveScheduleCard(
             ) {
                 when {
                     visit != null -> TripStatusTag("방문 완료", tone = TripStatusTone.Success)
-                    upcoming -> TripStatusTag("다음 일정", tone = TripStatusTone.Accent)
+                nextLabel != null -> TripStatusTag(nextLabel, tone = TripStatusTone.Accent)
                     featured -> TripStatusTag("미방문 일정")
                 }
                 Text(
@@ -407,7 +423,7 @@ private fun LiveScheduleCard(
                         value = visitNote,
                         onValueChange = { if (savingId == null && it.length <= 2000) visitNote = it },
                         label = "방문 메모 (선택)",
-                        supportingText = "이 일정의 방문 기록에만 저장됩니다. 최대 2,000자",
+                        supportingText = "최대 2,000자",
                         singleLine = false
                     )
                     TripPrimaryButton(
@@ -421,11 +437,11 @@ private fun LiveScheduleCard(
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                     ) {
                         TripSecondaryButton("일정 상세", onSchedule, enabled = savingId == null)
-                        item.placeId?.let { placeId ->
+                        placeLink()?.let { place ->
                             TripSecondaryButton(
-                                label = "지도에서 보기",
+                                label = place.label,
                                 enabled = savingId == null,
-                                onClick = { onMap(placeId) }
+                                onClick = place.open
                             )
                         }
                     }

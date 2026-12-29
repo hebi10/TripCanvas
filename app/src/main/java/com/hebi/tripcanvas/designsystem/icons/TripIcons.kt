@@ -17,7 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.MoreVert
@@ -31,7 +31,7 @@ object TripIcons {
     val Search = Icons.Default.Search
     val Settings = Icons.Default.Settings
     val MoreVert = Icons.Default.MoreVert
-    val ChevronRight = Icons.Default.KeyboardArrowRight
+    val ChevronRight = Icons.AutoMirrored.Filled.KeyboardArrowRight
     val Back = Icons.AutoMirrored.Filled.ArrowBack
 }
 
@@ -53,5 +53,24 @@ internal fun WalletIcon(selected: Boolean, tint: Color, background: Color) {
         drawRoundRect(clasp, Offset(14 * u, 11 * u), Size(8 * u, 5 * u),
             CornerRadius(2 * u), style = if (selected) Fill else edge)
         drawCircle(tint, u, Offset(17 * u, 13.5f * u))
+    }
+}
+
+@Composable
+internal fun ArchiveIcon(selected: Boolean, tint: Color, background: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.minDimension / 24f
+        val stroke = Stroke(width = 1.7f * u)
+        val corner = CornerRadius(2 * u)
+        val box = Offset(4.5f * u, 6.5f * u)
+        val boxSize = Size(15 * u, 14 * u)
+        if (selected) drawRoundRect(tint, box, boxSize, corner)
+        else drawRoundRect(tint, box, boxSize, corner, style = stroke)
+        drawRoundRect(tint, Offset(3 * u, 3.5f * u), Size(18 * u, 5 * u), corner,
+            style = if (selected) Fill else stroke)
+        drawLine(
+            if (selected) background else tint, Offset(9 * u, 12 * u),
+            Offset(15 * u, 12 * u), strokeWidth = 1.7f * u
+        )
     }
 }
