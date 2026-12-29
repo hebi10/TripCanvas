@@ -802,9 +802,11 @@ class TripCanvas2CScreenshotTest {
             )
             capture("21c-schedule-dark-font160-top")
             awaitText("공항 도착")
+            val largeScheduleMenu = By.desc("공항 도착 일정 메뉴")
+            // At 160% the card controls can sit below the visible part of the timeline.
+            awaitText("공항 도착 일정 메뉴", largeScheduleMenu)
             capture("21d-schedule-dark-font160-card")
-            device.wait(Until.findObject(By.desc("공항 도착 일정 메뉴")), 5000)
-                ?.click() ?: throw AssertionError("160% 글꼴에서 일정 더보기 메뉴를 찾지 못했습니다.")
+            navigator.clickVisible(largeScheduleMenu, "공항 도착 일정 메뉴", "복제")
             awaitText("복제")
             capture("21e-schedule-menu-dark-font160")
             device.pressBack()
