@@ -265,114 +265,114 @@ fun TripWorkspaceScreen(
                                         onExpenses = onQuickExpense, onMemories = onMemories,
                                         places = places, onPlaceDetail = onPlaceDetail, onScheduleMap = onScheduleMap
                                     )
-                                    return@key
-                                }
-                                // Keep unsaved notes accessible even after the local day or trip has ended.
-                                notes.forEach { (id, note) ->
-                                    val item = data.schedules.firstOrNull { it.id == id }
-                                    if (!hasToday || item?.date != today || id in data.visitedIds) {
-                                        Text("작성 중인 방문 메모 · ${item?.title.orEmpty()}", color = p.textSecondary)
-                                        SelectionContainer { Text(note, color = p.textPrimary) }
-                                    }
-                                }
-                                val showDetails: () -> Unit = { expandedDate = today }
-                                val focus = when (phase) {
-                                    TripPhase.Upcoming -> preparationFocus(
-                                        data.schedules.size, data.checked, data.checklistSize
-                                    )
-                                    TripPhase.Active -> todayFocus(
-                                        data.schedules, data.visitedIds, loaded.timeZoneId, instant
-                                    )
-                                    TripPhase.Completed -> requireNotNull(data.money.review)
-                                }
-                                val primary: () -> Unit = when (focus.action) {
-                                    TripSummaryAction.FirstSchedule -> { { onAddSchedule(loaded.startDate) } }
-                                    TripSummaryAction.CheckSchedule -> onSchedule
-                                    TripSummaryAction.AddToday -> { { onAddSchedule(today) } }
-                                    TripSummaryAction.Visit, TripSummaryAction.Today -> showDetails
-                                    TripSummaryAction.Memories -> onMemories
-                                    TripSummaryAction.Settlement -> onSettlement
-                                    TripSummaryAction.Report -> onReport
-                                }
-                                val next = focus.nextScheduleId?.let { id ->
-                                    data.schedules.firstOrNull { it.id == id }
-                                }
-                                if (phase == TripPhase.Completed) {
-                                    CompletedSummary(data, focus, onReport, onSettlement, onMemories, onSchedule, onSplit)
                                 } else {
-                                    SummaryLayout(
-                                        action = {
-                                            if (next != null && journal != null) {
-                                                val place = schedulePlace(places, loaded.id, next.placeId)
-                                                LiveSummaryCard(
-                                                    schedule = next,
-                                                    detail = focus.detail.orEmpty(),
-                                                    place = place?.scheduleLink(
-                                                        onMap = { onScheduleMap(next.date, it) },
-                                                        onDetail = onPlaceDetail,
-                                                        mapLabel = "지도 보기"
-                                                    ),
-                                                    saving = savingVisit,
-                                                    onVisit = {
-                                                        if (!savingVisit) {
-                                                            savingVisit = true
-                                                            visitError = null
-                                                            savedVisitTitle = null
-                                                            scope.launch {
-                                                                try {
-                                                                    val date = clock.instant().atZone(now.zone).toLocalDate()
-                                                                    if (date != now.toLocalDate()) {
-                                                                        visitError = "날짜가 바뀌었습니다. 일정을 다시 확인해 주세요."
-                                                                    } else if (journal.checkIn(loaded.id, next.id, notes[next.id].orEmpty())) {
-                                                                        updateNote(next.id, "")
-                                                                        savedVisitTitle = next.title
-                                                                    } else {
-                                                                        visitError = "이미 방문한 일정이거나 일정을 찾을 수 없습니다."
+                                    // Keep unsaved notes accessible even after the local day or trip has ended.
+                                    notes.forEach { (id, note) ->
+                                        val item = data.schedules.firstOrNull { it.id == id }
+                                        if (!hasToday || item?.date != today || id in data.visitedIds) {
+                                            Text("작성 중인 방문 메모 · ${item?.title.orEmpty()}", color = p.textSecondary)
+                                            SelectionContainer { Text(note, color = p.textPrimary) }
+                                        }
+                                    }
+                                    val showDetails: () -> Unit = { expandedDate = today }
+                                    val focus = when (phase) {
+                                        TripPhase.Upcoming -> preparationFocus(
+                                            data.schedules.size, data.checked, data.checklistSize
+                                        )
+                                        TripPhase.Active -> todayFocus(
+                                            data.schedules, data.visitedIds, loaded.timeZoneId, instant
+                                        )
+                                        TripPhase.Completed -> requireNotNull(data.money.review)
+                                    }
+                                    val primary: () -> Unit = when (focus.action) {
+                                        TripSummaryAction.FirstSchedule -> { { onAddSchedule(loaded.startDate) } }
+                                        TripSummaryAction.CheckSchedule -> onSchedule
+                                        TripSummaryAction.AddToday -> { { onAddSchedule(today) } }
+                                        TripSummaryAction.Visit, TripSummaryAction.Today -> showDetails
+                                        TripSummaryAction.Memories -> onMemories
+                                        TripSummaryAction.Settlement -> onSettlement
+                                        TripSummaryAction.Report -> onReport
+                                    }
+                                    val next = focus.nextScheduleId?.let { id ->
+                                        data.schedules.firstOrNull { it.id == id }
+                                    }
+                                    if (phase == TripPhase.Completed) {
+                                        CompletedSummary(data, focus, onReport, onSettlement, onMemories, onSchedule, onSplit)
+                                    } else {
+                                        SummaryLayout(
+                                            action = {
+                                                if (next != null && journal != null) {
+                                                    val place = schedulePlace(places, loaded.id, next.placeId)
+                                                    LiveSummaryCard(
+                                                        schedule = next,
+                                                        detail = focus.detail.orEmpty(),
+                                                        place = place?.scheduleLink(
+                                                            onMap = { onScheduleMap(next.date, it) },
+                                                            onDetail = onPlaceDetail,
+                                                            mapLabel = "지도 보기"
+                                                        ),
+                                                        saving = savingVisit,
+                                                        onVisit = {
+                                                            if (!savingVisit) {
+                                                                savingVisit = true
+                                                                visitError = null
+                                                                savedVisitTitle = null
+                                                                scope.launch {
+                                                                    try {
+                                                                        val date = clock.instant().atZone(now.zone).toLocalDate()
+                                                                        if (date != now.toLocalDate()) {
+                                                                            visitError = "날짜가 바뀌었습니다. 일정을 다시 확인해 주세요."
+                                                                        } else if (journal.checkIn(loaded.id, next.id, notes[next.id].orEmpty())) {
+                                                                            updateNote(next.id, "")
+                                                                            savedVisitTitle = next.title
+                                                                        } else {
+                                                                            visitError = "이미 방문한 일정이거나 일정을 찾을 수 없습니다."
+                                                                        }
+                                                                    } catch (cancelled: CancellationException) {
+                                                                        throw cancelled
+                                                                    } catch (_: Exception) {
+                                                                        visitError = "방문 기록을 저장하지 못했습니다."
+                                                                    } finally {
+                                                                        savingVisit = false
                                                                     }
-                                                                } catch (cancelled: CancellationException) {
-                                                                    throw cancelled
-                                                                } catch (_: Exception) {
-                                                                    visitError = "방문 기록을 저장하지 못했습니다."
-                                                                } finally {
-                                                                    savingVisit = false
                                                                 }
                                                             }
                                                         }
-                                                    }
-                                                )
-                                            } else {
-                                                SummaryActionPanel(
-                                                    focus = focus,
-                                                    timing = timing.takeIf { phase == TripPhase.Upcoming },
-                                                    packing = (data.checked to data.checklistSize).takeIf { phase == TripPhase.Upcoming },
-                                                    onClick = primary
-                                                )
-                                            }
-                                            if (hasToday && savedVisitTitle != null) {
-                                                Text(
-                                                    "$savedVisitTitle 방문을 기록했어요.",
-                                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = p.success
-                                                )
-                                            }
-                                            if (phase == TripPhase.Active) {
-                                                visitError?.let {
-                                                    TripErrorState(title = "방문 기록 오류", description = it)
+                                                    )
+                                                } else {
+                                                    SummaryActionPanel(
+                                                        focus = focus,
+                                                        timing = timing.takeIf { phase == TripPhase.Upcoming },
+                                                        packing = (data.checked to data.checklistSize).takeIf { phase == TripPhase.Upcoming },
+                                                        onClick = primary
+                                                    )
                                                 }
+                                                if (hasToday && savedVisitTitle != null) {
+                                                    Text(
+                                                        "$savedVisitTitle 방문을 기록했어요.",
+                                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = p.success
+                                                    )
+                                                }
+                                                if (phase == TripPhase.Active) {
+                                                    visitError?.let {
+                                                        TripErrorState(title = "방문 기록 오류", description = it)
+                                                    }
+                                                }
+                                                SummaryShortcuts(
+                                                    phase, focus.action, data.bookingsToday,
+                                                    showDetails, { onTodaySchedule(today) },
+                                                    onChecklist, {
+                                                        onBookings(today.takeIf { phase == TripPhase.Active && data.bookingsToday > 0 })
+                                                    }, onQuickExpense
+                                                )
+                                            },
+                                            metrics = {
+                                                WorkspaceMetrics(data, phase, onSchedule, onChecklist, onExpenses)
                                             }
-                                            SummaryShortcuts(
-                                                phase, focus.action, data.bookingsToday,
-                                                showDetails, { onTodaySchedule(today) },
-                                                onChecklist, {
-                                                    onBookings(today.takeIf { phase == TripPhase.Active && data.bookingsToday > 0 })
-                                                }, onQuickExpense
-                                            )
-                                        },
-                                        metrics = {
-                                            WorkspaceMetrics(data, phase, onSchedule, onChecklist, onExpenses)
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
