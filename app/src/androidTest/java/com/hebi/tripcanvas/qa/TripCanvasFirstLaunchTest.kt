@@ -61,8 +61,9 @@ class TripCanvasFirstLaunchTest {
                 navigator.clickVisible(By.text("취소"), "날짜 선택 취소")
                 awaitVisible(By.text("현지 설정"), "local settings")
                 navigator.clickVisible(By.text("시간대·통화 변경"), "현지 설정 펼치기")
-                awaitVisible(By.text("Asia/Seoul"), "local time zone")
+                awaitVisible(By.text("서울"), "Seoul time zone shortcut")
                 capture("02b-create-trip-local-settings")
+                navigator.clickVisible(By.text("도쿄"), "도쿄 시간대 선택")
                 awaitVisible(By.text("여행 만들기"), "create submit")
                 capture("02c-create-trip-bottom")
                 navigator.clickVisible(By.text("여행 만들기"), "빈 여행 제목 제출")
@@ -82,6 +83,7 @@ class TripCanvasFirstLaunchTest {
                 val trips = runBlocking { database.backupDao().snapshot().trips }
                 assertEquals(1, trips.size)
                 assertEquals(tripTitle, trips.single().title)
+                assertEquals("Asia/Tokyo", trips.single().timeZoneId)
                 capture("03-new-trip-workspace")
                 device.pressBack()
                 awaitVisible(By.text("내 여행"), "return to home")
