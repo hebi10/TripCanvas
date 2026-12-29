@@ -18,6 +18,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import com.hebi.tripcanvas.data.ExpenseRepository
 import com.hebi.tripcanvas.data.TripFinanceRepository
 import com.hebi.tripcanvas.data.TripRepository
@@ -285,11 +287,17 @@ fun TripSettlementScreen(
                                 if (index > 0) TripDivider()
                                 val from = balancesById.getValue(transfer.fromParticipantId).displayName
                                 val to = balancesById.getValue(transfer.toParticipantId).displayName
-                                Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
+                                val amount = displayMinor(transfer.amountMinor, report.baseCurrencyCode)
+                                Column(
+                                    modifier = Modifier.clearAndSetSemantics {
+                                        contentDescription = "보낼 사람 $from, 받을 사람 $to, 보낼 금액 $amount"
+                                    },
+                                    verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
+                                ) {
                                     Text("$from → $to", style = MaterialTheme.typography.titleSmall,
                                         color = palette.textPrimary)
-                                    Text(displayMinor(transfer.amountMinor, report.baseCurrencyCode),
-                                        style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+                                    Text(amount, style = MaterialTheme.typography.headlineSmall,
+                                        color = palette.textPrimary)
                                 }
                             }
                             Text("실제 송금은 진행되지 않습니다.", style = MaterialTheme.typography.bodySmall,

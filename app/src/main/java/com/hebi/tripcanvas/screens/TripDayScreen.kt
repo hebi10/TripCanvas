@@ -26,6 +26,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
+import com.hebi.tripcanvas.designsystem.components.rememberTripPlaceButtonAction
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -115,6 +116,7 @@ fun TripDayScreen(
 ) {
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
+    val placeManagement = rememberTripPlaceButtonAction(onPlaces)
     val selectedDate = activeDate
     var refresh by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -176,16 +178,17 @@ fun TripDayScreen(
                     onFirst = {},
                     onSecond = { if (selectedDate.isNotEmpty() && !busy) onMap(selectedDate) },
                     thirdLabel = "저장 장소",
-                    onThird = onPlaces,
-                    thirdEnabled = !busy
+                    onThird = placeManagement.onClick,
+                    thirdEnabled = !busy,
+                    thirdModifier = placeManagement.modifier
                 )
             }
         },
         trailingActions = {
             if (embeddedPane) {
                 TextButton(
-                    onClick = onPlaces, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "저장 장소 관리" }
+                    onClick = placeManagement.onClick, enabled = !busy,
+                    modifier = placeManagement.modifier.semantics { contentDescription = "저장 장소 관리" }
                 ) { Text("저장 장소") }
             }
             if (onWallpaper != null && trip != null && selectedDate.isNotBlank()) {

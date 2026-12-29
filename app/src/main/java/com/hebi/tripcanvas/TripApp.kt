@@ -556,11 +556,19 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                         }
                         composable(
                             route = TripDestinations.BookingsRoute,
-                            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
+                            arguments = listOf(
+                                navArgument("tripId") { type = NavType.StringType },
+                                navArgument("date") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                }
+                            )
                         ) { entry ->
                             val tripId = requireNotNull(entry.arguments?.getString("tripId"))
                             TripBookingsScreen(
                                 tripId = tripId, repository = bookingRepository,
+                                initialDate = entry.arguments?.getString("date"),
                                 onBack = { navController.popBackStack() },
                                 onCreate = {
                                     navController.navigate(TripDestinations.newBooking(tripId))

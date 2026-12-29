@@ -45,6 +45,7 @@ import com.hebi.tripcanvas.designsystem.components.TripTextField
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.findNextItineraryItem
+import com.hebi.tripcanvas.domain.isInProgressAt
 import com.hebi.tripcanvas.domain.itineraryOrder
 import com.hebi.tripcanvas.domain.summaryTiming
 import com.hebi.tripcanvas.ui.TripPageFrame
@@ -120,9 +121,7 @@ fun TripLiveScreen(
     val visitedIds = visitsByItem.keys
     val visitedToday = todays.count { it.id in visitedIds }
     val next = now?.let { findNextItineraryItem(todays, it.zone.id, it.toInstant(), visitedIds) }
-    val todayReservations = if (today == null) emptyList() else reservations.filter {
-        it.startAtLocal?.startsWith(today) == true
-    }
+    val todayReservations = if (today == null) emptyList() else bookingRows(reservations, today, "all")
 
     fun saveVisit(itemId: String, failureMessage: String, action: suspend () -> String?) {
         if (savingId != null) return
@@ -214,6 +213,11 @@ fun TripLiveScreen(
                 } else {
                     // Keep overdue items actionable without presenting them as upcoming.
                     val first = next ?: todays.firstOrNull { it.id !in visitedIds }
+                val upcoming = if (next?.isInProgressAt(now) == true) {
+                    todays.firstOrNull { row ->
+                        row.id !in visitedIds && row.startTime?.let { LocalTime.parse(it).isAfter(now.toLocalTime()) } == true
+                    }
+                } else next
                     val ordered = if (first == null) todays else todays.sortedByDescending { it.id == first.id }
                     if (first == null) {
                         Text("예정된 다음 일정이 없습니다.", color = palette.textSecondary)
@@ -226,7 +230,11 @@ fun TripLiveScreen(
                                 visit = visitsByItem[item.id],
                                 zone = now.zone,
                                 featured = first?.id == item.id,
-                                upcoming = next?.id == item.id,
+                                nextLabel = when {
+                                    item.id !in visitedIds && item.isInProgressAt(now) -> "진행 중"
+                                    upcoming?.id == item.id -> "다음 일정"
+                                    else -> null
+                                },
                                 savingId = savingId,
                                 onCheckIn = { note ->
                                     saveVisit(item.id, "방문 기록을 저장하지 못했습니다.") {
@@ -344,7 +352,7 @@ private fun LiveScheduleCard(
     visit: VisitRecordEntity?,
     zone: ZoneId,
     featured: Boolean,
-    upcoming: Boolean,
+    nextLabel: String?,
     savingId: String?,
     onCheckIn: (String) -> Unit,
     onEditVisit: (String) -> Unit,
@@ -364,7 +372,7 @@ private fun LiveScheduleCard(
             ) {
                 when {
                     visit != null -> TripStatusTag("방문 완료", tone = TripStatusTone.Success)
-                    upcoming -> TripStatusTag("다음 일정", tone = TripStatusTone.Accent)
+                nextLabel != null -> TripStatusTag(nextLabel, tone = TripStatusTone.Accent)
                     featured -> TripStatusTag("미방문 일정")
                 }
                 Text(

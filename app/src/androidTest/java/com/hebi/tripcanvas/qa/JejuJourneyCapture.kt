@@ -98,7 +98,11 @@ internal class JejuJourneyCapture(
         assertTrue("Screenshot $name", device.takeScreenshot(File(folder, "$name.png")))
     }
 
-    private fun stage(whenLocal: String, data: TripBackupSnapshot, actions: () -> Unit) {
+    private fun stage(
+        whenLocal: String,
+        data: TripBackupSnapshot,
+        actions: (ActivityScenario<MainActivity>) -> Unit
+    ) {
         runBlocking { database.backupDao().replaceAll(data) }
         val clock = Clock.fixed(local(whenLocal), zone)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -111,7 +115,7 @@ internal class JejuJourneyCapture(
             }
             visible(title)
             try {
-                actions()
+                actions(scenario)
             } catch (failure: AssertionError) {
                 save("jeju-failure")
                 device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
@@ -183,6 +187,7 @@ internal class JejuJourneyCapture(
                 device.hasObject(By.descContains("PRIVATE-JEJU")))
             save("jeju-04-bookings")
             open("교통", "선택한 유형의 예약이 없습니다")
+            visible("예약 0건")
             attachCapture("jeju-02-schedule", "둘째 날 일정.png")
             open("전체", "첨부 2개")
             visible("첨부 선택")
@@ -199,17 +204,22 @@ internal class JejuJourneyCapture(
             startDate = "2027-05-29", endDate = "2027-05-31"
         )
         stage("15T08:45", active.copy(trips = active.trips + upcoming)) {
-            visible("오늘 일정 바로가기")
+            visible("오늘의 여행 열기")
             visible("D-14")
+            visible("미등록")
             save("tc05-active-home")
             open(title, "방문 완료")
             visible("동문시장 아침 산책")
             visible("빠른 지출 등록")
             save("tc05-live-summary")
+            open("전체 예약 보기", "예약 2건")
+            device.pressBack()
+            visible("여행 요약")
             open("지도 보기", "여행 지도")
             awaitMap()
             assertTrue(device.wait(Until.hasObject(By.desc("선택 장소 상세")), 5000))
             save("tc05-selected-map")
+            checkMapDisclosure(expanded = true)
             device.pressBack()
             visible("여행 요약")
             open("오늘의 여행", "오늘의 일정")
@@ -218,11 +228,12 @@ internal class JejuJourneyCapture(
             visible("빠른 지출 등록")
             save("jeju-05-live")
             device.pressBack()
-            open("방문 완료", "방문을 기록했어요.")
+            open("방문 완료", "동문시장 아침 산책 방문을 기록했어요.")
             val nextId = data.itineraries.single { it.title == "동문시장 아침 산책" }.id
             val saved = runBlocking { database.backupDao().snapshot().visits }
             assertTrue(saved.size == active.visits.size + 1 && saved.count { it.itineraryItemId == nextId } == 1)
         }
+        verifyActiveDay(active)
         val completed = data.copy(
             visits = visits,
             moments = visits.slice(2..3).map { visit ->
@@ -242,8 +253,7 @@ internal class JejuJourneyCapture(
             val stay = requireNotNull(device.findObject(By.text("KRW 120,000"))).visibleBounds
             assertTrue("The next visible price needs space above the add button",
                 stay.height() > 0 && stay.bottom + 8 * context.resources.displayMetrics.density <= add.top)
-            open("동행자 정산 보기", "현지 → 민재", true)
-            visible("KRW 50,000")
+            openSettlement()
             visible("검토 완료로 표시")
             save("jeju-07-settlement")
             open("보관함 열기", "여행 준비", true)
@@ -258,7 +268,8 @@ internal class JejuJourneyCapture(
             shares = data.shares.filterNot { it.expenseId == usd.id }
         )) {
             open(title, "여행 요약")
-            open("경비·정산 열기", "USD 12.50 · 1건 합계 제외 · 환율 입력", true)
+            open("경비·정산 열기", "미환산 USD 12.50 제외 · 환율 입력", true)
+            visible("KRW 110,000")
             save("review-07-pending")
             val button = requireNotNull(device.findObject(By.text("+ 지출 추가"))).visibleBounds
             for (label in listOf("USD 12.50", "KRW 30,000", "KRW 120,000")) {
@@ -272,6 +283,18 @@ internal class JejuJourneyCapture(
             save("tc05-expense-detail")
             device.pressBack()
             visible("예산·경비")
+        }
+        val converted = usd.copy(baseCurrencyCode = "KRW", rateToBaseDecimal = "1300",
+            rateDate = "2027-05-15", rateSource = "MANUAL")
+        stage("17T10:00", completed.copy(
+            expenses = data.expenses.dropLast(1) + converted,
+            shares = data.shares.filterNot { it.expenseId == converted.id }
+        )) {
+            open(title, "여행 요약")
+            open("경비·정산 열기", "KRW 93,750", true)
+            visible("환산 KRW 16,250")
+            assertFalse(device.hasObject(By.text("미환산 USD 12.50 제외 · 환율 입력")))
+            save("tc05-converted")
         }
         // Reuse the original 2-C fixture for before/after measurements. The
         // four-expense journey above remains independent of this two-item case.
@@ -287,15 +310,106 @@ internal class JejuJourneyCapture(
             open("타임라인 보기", "11월 21일 · 토요일", true)
             visible("이 날짜에는 일정이 없습니다")
             open("경비·정산 열기", "KRW 287,500", true)
-            visible("USD 12.50 · 1건 합계 제외 · 환율 입력")
+            visible("미환산 USD 12.50 제외 · 환율 입력")
             visible("+ 지출 추가")
             save("compare-07-expenses")
         }
         captureImprovements(completed)
+        verifyHomeSizes(active)
         verifyLargeTextSummary(active)
         captureDarkMode(active)
         if (context.resources.configuration.smallestScreenWidthDp >= 600) {
             verifyExpandedLayout(active)
+        }
+    }
+
+    private fun openSettlement() {
+        open("동행자 정산 보기", "정산 제안 1건", true)
+        val transfer = By.desc("보낼 사람 현지, 받을 사람 민재, 보낼 금액 KRW 50,000")
+        assertTrue("Missing grouped transfer direction and amount", device.wait(Until.hasObject(transfer), 5000))
+    }
+
+    private fun verifyActiveDay(data: TripBackupSnapshot) {
+        // Keep two older reservations and a stop without coordinates.
+        val booking = data.bookings.first().copy(
+            id = "market-booking", title = "시장 투어 예약", startAtLocal = "2027-05-15T10:00"
+        )
+        val first = data.itineraries.single { it.title == "동문시장 아침 산책" }
+        stage("15T10:30", data.copy(
+            bookings = data.bookings + booking,
+            places = data.places.map { if (it.id == first.placeId) it.copy(latitude = null, longitude = null) else it }
+        )) {
+            open(title, "진행 중 · 09:30–11:00")
+            visible("장소 상세")
+            visible("오늘 예약 1건")
+            save("tc05-in-progress")
+            open("오늘 예약 1건", "예약 1건")
+            visible("2027.05.15 (토)")
+            visible(booking.title)
+            assertFalse(device.hasObject(By.text("함덕 바다 숙소")))
+            save("tc05-day-bookings")
+            open("전체 예약 보기", "예약 3건")
+            device.pressBack()
+            open("장소 상세", "장소 편집")
+            visible("지도에 표시할 위치가 없어요. 일정에는 그대로 사용할 수 있어요.")
+            device.pressBack()
+            open("방문 완료", "동문시장 아침 산책 방문을 기록했어요.")
+            visible("함덕 해변에서 쉬기")
+            val visits = runBlocking { database.backupDao().snapshot().visits }
+            assertTrue(visits.size == data.visits.size + 1 && visits.count { it.itineraryItemId == first.id } == 1)
+            save("tc05-visit-confirmation")
+        }
+    }
+
+    private fun checkMapDisclosure(expanded: Boolean) {
+        fun control(label: String) = By.desc("선택 장소 $label")
+        val action = if (expanded) "접기" else "펼치기"
+        val opposite = if (expanded) "펼치기" else "접기"
+        assertTrue(device.wait(Until.hasObject(control(action)), 8000))
+        if (!expanded) save("tc05-map-font160")
+        fixedAction("선택 장소 $action", "여행 지도", description = true)
+        assertTrue(device.wait(Until.hasObject(control(opposite)), 5000))
+        fixedAction("선택 장소 닫기", "여행 지도", description = true)
+        assertTrue(device.wait(Until.gone(control("닫기")), 5000))
+    }
+
+    private fun verifyHomeSizes(data: TripBackupSnapshot) {
+        val report = File(folder, "home-summary-metrics.txt")
+        val original = data.trips.single()
+        for (size in listOf(1, 40, 100)) {
+            val samples = List(size - 1) { index ->
+                original.copy(id = "sample-$index", title = "목록 여행 $index",
+                    startDate = "2027-05-29", endDate = "2027-05-31")
+            }
+            val start = SystemClock.elapsedRealtime()
+            stage("15T08:45", data.copy(trips = data.trips + samples)) { scenario ->
+                visible("오늘의 여행 열기")
+                visible("여행 ${size}개")
+                visible("2 / 4")
+                val ready = SystemClock.elapsedRealtime() - start
+                report.appendText("size=$size fixture_and_launch_ms=$ready\n")
+                if (size > 1) {
+                    val durations = mutableListOf<Long>()
+                    val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+                        durations.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
+                    }
+                    scenario.onActivity {
+                        it.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+                    }
+                    try {
+                        repeat(4) { navigator.scroll(true) }
+                    } finally {
+                        scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
+                    }
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    assertTrue(device.hasObject(By.textStartsWith("목록 여행 ")))
+                    assertFalse(device.hasObject(By.text(title)))
+                    val sorted = durations.filter { it > 0 }.sorted()
+                    assertTrue(sorted.isNotEmpty())
+                    val p95 = sorted[(sorted.size * 95 - 1) / 100]
+                    report.appendText("size=$size scroll_frames=${sorted.size} p95_ns=$p95\n")
+                }
+            }
         }
     }
 
@@ -328,6 +442,8 @@ internal class JejuJourneyCapture(
                 assertTrue("Large text actions must remain on separate rows",
                     visit.height() > 0 && map.height() > 0 && visit.bottom <= map.top)
                 save("tc05-live-summary-font160")
+                open("지도 보기", "여행 지도")
+                checkMapDisclosure(expanded = false)
             }
         } finally {
             device.executeShellCommand("settings put system font_scale 1.0")
@@ -348,6 +464,7 @@ internal class JejuJourneyCapture(
                 assertTrue("Expanded trip navigation must be a left rail",
                     summary.centerY() < scheduleTab.centerY() && scheduleTab.right <= timeline.left)
                 assertTrue("Timeline and map must be in separate panes", timeline.centerX() < map.centerX())
+                save("tc05-wide-map")
                 fixedAction("경비·정산 열기", "남은 예산", description = true)
                 reveal("KRW 30,000")
                 val budget = requireNotNull(device.findObject(By.text("남은 예산"))).visibleBounds
@@ -388,6 +505,9 @@ internal class JejuJourneyCapture(
             open("로컬 백업·복원", "백업·복원")
             visible("여행 한 건 옮기기")
             save("tc04-01-backup")
+            open("여행 데이터만 암호화 백업", "암호화 백업 비밀번호 설정")
+            visible("여행 데이터 (.tcb) · 사진·예약 문서 원본 제외")
+            fixedAction("취소", "여행 한 건 옮기기")
             open("여행 한 건 옮기기", "파일로 만들 여행")
             visible(secondTrip.title)
             save("tc04-02-trips")
@@ -409,7 +529,7 @@ internal class JejuJourneyCapture(
         stage("17T10:00", withPhoto) {
             open(title, "여행 요약")
             open("경비·정산 열기", "KRW 200,000", true)
-            open("동행자 정산 보기", "현지 → 민재", true)
+            openSettlement()
             fixedAction("검토 완료로 표시", "정산 요약 보기")
             visible("검토 완료 취소")
             open("정산 요약 보기", "정산 요약")

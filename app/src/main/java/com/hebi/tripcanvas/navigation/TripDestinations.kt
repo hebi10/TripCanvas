@@ -28,7 +28,7 @@ object TripDestinations {
     const val ParticipantsRoute = "trip/{tripId}/participants"
     const val SettlementRoute = "trip/{tripId}/settlement"
     const val ExpenseSplitRoute = "trip/{tripId}/expenses/{expenseId}/split"
-    const val BookingsRoute = "trip/{tripId}/bookings"
+    const val BookingsRoute = "trip/{tripId}/bookings?date={date}"
     const val NewBookingRoute = "trip/{tripId}/bookings/new"
     const val EditBookingRoute = "trip/{tripId}/bookings/{bookingId}/edit"
     const val BackupRoute = "settings/backup"
@@ -61,7 +61,8 @@ object TripDestinations {
     fun settlement(tripId: String) = "trip/" + tripId + "/settlement"
     fun expenseSplit(tripId: String, expenseId: String) =
         "trip/" + tripId + "/expenses/" + expenseId + "/split"
-    fun bookings(tripId: String) = "trip/" + tripId + "/bookings"
+    fun bookings(tripId: String, date: String? = null): String =
+        "trip/$tripId/bookings" + (date?.let { "?date=$it" } ?: "")
     fun newBooking(tripId: String) = "trip/" + tripId + "/bookings/new"
     fun editBooking(tripId: String, bookingId: String) =
         "trip/" + tripId + "/bookings/" + bookingId + "/edit"

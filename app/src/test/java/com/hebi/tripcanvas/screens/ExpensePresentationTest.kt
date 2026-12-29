@@ -8,13 +8,19 @@ import org.junit.Test
 class ExpensePresentationTest {
     @Test fun singleExclusionExplainsTheCorrectNextAction() {
         assertEquals(
-            "USD 12.50 · 1건 합계 제외 · 환율 입력",
+            "미환산 USD 12.50 제외 · 환율 입력",
             pendingConversionLabel("USD 12.50", 1, 0, expanded = false)
         )
         assertEquals(
-            "KRW 9,223,372,036,854,775,808 · 1건 합계 제외 · 정산 범위 초과 · 금액 수정",
+            "정산 범위 초과 KRW 9,223,372,036,854,775,808 제외 · 금액 수정",
             pendingConversionLabel("KRW 9,223,372,036,854,775,808", 1, 1, expanded = false)
         )
+    }
+
+    @Test fun twoCurrenciesRemainSeparateInTheBudgetAnnouncement() {
+        val pending = linkedMapOf("USD" to "12.50".toBigDecimal(), "JPY" to "1000".toBigDecimal())
+        assertEquals("USD 12.50, JPY 1,000 합계 제외", budgetExclusionLabel(pending))
+        assertEquals(null, budgetExclusionLabel(emptyMap()))
     }
 
     @Test fun mixedExclusionsKeepTheCountAndReasonWhenExpanded() {

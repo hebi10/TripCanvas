@@ -225,6 +225,7 @@ fun ExpenseListScreen(
                             ExpenseBudgetSummary(
                                 budget = budget,
                                 totals = totals,
+                                exclusionSummary = budgetExclusionLabel(totals.unconvertedByCurrency),
                                 enabled = !working,
                                 onEdit = {
                                     budgetCurrency = current.currencyCode
@@ -426,6 +427,7 @@ internal fun ExpenseOverviewLayout(
 private fun ExpenseBudgetSummary(
     budget: TripBudgetEntity?,
     totals: ExpenseTotals,
+    exclusionSummary: String?,
     enabled: Boolean,
     onEdit: () -> Unit,
     conversions: @Composable () -> Unit
@@ -480,13 +482,17 @@ private fun ExpenseBudgetSummary(
                     style = MaterialTheme.typography.displaySmall,
                     color = if (overBudget) p.warning else p.textPrimary
                 )
+                conversions()
             }
 
             if (usage != null && budgetValue != null) {
                 TripProgressIndicator(
                     progress = usage.fraction,
-                    description = "예산 $budgetValue 중 $spentValue 사용 · ${usage.percentage}" +
-                        if (usage.overBudget) " · 예산 초과" else "",
+                    description = buildString {
+                        append("예산 $budgetValue 중 $spentValue 사용 · ${usage.percentage}")
+                        if (usage.overBudget) append(" · 예산 초과")
+                        if (exclusionSummary != null) append(" · $exclusionSummary")
+                    },
                     modifier = Modifier.heightIn(max = 6.dp),
                     warning = usage.overBudget
                 )
@@ -530,7 +536,6 @@ private fun ExpenseBudgetSummary(
                     color = p.textSecondary
                 )
             }
-            conversions()
         }
     }
 }
@@ -538,19 +543,23 @@ private fun ExpenseBudgetSummary(
 internal fun expenseDateTimeLabel(local: String) =
     tripDateLabel(local.substringBefore('T')) + " " + local.substringAfter('T').take(5)
 
+internal fun budgetExclusionLabel(amounts: Map<String, BigDecimal>): String? =
+    amounts.takeIf { it.isNotEmpty() }?.entries?.joinToString(", ", postfix = " 합계 제외") {
+        (code, amount) -> displayMoney(amount.toPlainString(), code)
+    }
+
 internal fun pendingConversionLabel(
     amount: String,
     count: Int,
     outsideRangeCount: Int,
     expanded: Boolean
 ): String {
-    val summary = "$amount · ${count}건 합계 제외"
     if (count == 1) {
-        return if (outsideRangeCount == 1) "$summary · 정산 범위 초과 · 금액 수정"
-        else "$summary · 환율 입력"
+        return if (outsideRangeCount == 1) "정산 범위 초과 $amount 제외 · 금액 수정"
+        else "미환산 $amount 제외 · 환율 입력"
     }
     return buildList {
-        add(summary)
+        add("$amount · ${count}건 합계 제외")
         if (count > outsideRangeCount) add("환산 필요 ${count - outsideRangeCount}건")
         if (outsideRangeCount > 0) add("정산 범위 초과 ${outsideRangeCount}건")
         add(if (expanded) "접기" else "펼치기")
@@ -677,9 +686,11 @@ private fun ExpenseListRow(
     val title = expenseRowTitle(item, place, category)
     val time = item.occurredAtLocal.substringAfter('T').take(5)
     val amount = displayMoney(item.amountDecimal, item.currencyCode)
-    val needsConversion = remember(item, baseCurrency) {
-        item.currencyCode != baseCurrency && convertedMinor(item, baseCurrency, item.rateToBaseDecimal) == null
+    val converted = remember(item, baseCurrency) {
+        if (item.currencyCode == baseCurrency) null else convertedMinor(item, baseCurrency, item.rateToBaseDecimal)
     }
+    val convertedLabel = converted?.let { "환산 " + displayMinor(it, baseCurrency) }
+    val needsConversion = item.currencyCode != baseCurrency && converted == null
     Row(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = TripSizes.minimumTouchTarget)
@@ -690,7 +701,8 @@ private fun ExpenseListRow(
     ) {
         ExpenseCategoryIcon(category)
         BoxWithConstraints(Modifier.weight(1f)) {
-            val stacked = maxWidth < 264.dp || LocalDensity.current.fontScale >= 1.3f || amount.length > 16
+            val stacked = maxWidth < 264.dp || LocalDensity.current.fontScale >= 1.3f ||
+                amount.length > 16 || (convertedLabel?.length ?: 0) > 22
             val labels: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xxxs)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, color = p.textPrimary,
@@ -707,11 +719,20 @@ private fun ExpenseListRow(
                     }
                 }
             }
+            val amounts: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier, horizontalAlignment = Alignment.End) {
+                    Text(amount, textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                    if (convertedLabel != null) {
+                        Text(convertedLabel, textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                    }
+                }
+            }
             if (stacked) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)) {
                     labels()
-                    Text(amount, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                    amounts(Modifier.fillMaxWidth())
                 }
             } else {
                 Row(
@@ -720,8 +741,7 @@ private fun ExpenseListRow(
                     horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                 ) {
                     Box(Modifier.weight(1f)) { labels() }
-                    Text(amount, textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                    amounts(Modifier)
                 }
             }
         }

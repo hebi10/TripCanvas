@@ -1,10 +1,26 @@
 package com.hebi.tripcanvas.screens
 
 import com.hebi.tripcanvas.data.local.PlaceEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TripMapSelectionTest {
+    @Test fun placeReadFailureLeavesTheVisitWithoutAnOptionalPlace() = runBlocking {
+        val unavailable = summaryPlace { flow { throw IllegalStateException("lookup failed") } }
+        assertEquals(null, unavailable.first())
+    }
+
+    @Test(expected = CancellationException::class)
+    fun leavingTheScreenStillCancelsThePlaceLookup() {
+        runBlocking {
+            summaryPlace { throw CancellationException("screen left") }.first()
+        }
+    }
+
     @Test fun locationCountsUseVisibleCoordinatesAndKeepTheFirstMissingPlaceInListOrder() {
         val origin = PlaceEntity(
             id = "origin", tripId = "trip", name = "Origin", address = "", note = "",

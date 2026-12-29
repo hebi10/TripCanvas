@@ -72,6 +72,9 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private const val DATA_BACKUP_SCOPE = "여행 데이터 (.tcb) · 사진·예약 문서 원본 제외"
+private const val MEDIA_BACKUP_SCOPE = "첨부 포함 (.tcm) · 사진·예약 문서 원본 포함"
+
 @Composable
 fun BackupScreen(
     database: TripDatabase,
@@ -336,6 +339,7 @@ fun BackupScreen(
         BackupPasswordDialog(
             exporting = true,
             onDismiss = { exportDialog = false },
+            fileScope = DATA_BACKUP_SCOPE,
             onConfirm = { password ->
                 exportDialog = false
                 exportPassword?.fill('\u0000')
@@ -348,6 +352,7 @@ fun BackupScreen(
         BackupPasswordDialog(
             exporting = true,
             onDismiss = { mediaExportDialog = false },
+            fileScope = MEDIA_BACKUP_SCOPE,
             onConfirm = { password ->
                 mediaExportDialog = false
                 mediaPassword?.fill('\u0000')
@@ -359,6 +364,7 @@ fun BackupScreen(
     mediaImportUri?.let { uri ->
         BackupPasswordDialog(
             exporting = false,
+            fileScope = MEDIA_BACKUP_SCOPE,
             onDismiss = {
                 mediaImportUri = null
                 status = "복원을 취소했습니다. 기존 여행 데이터는 유지됩니다."
@@ -372,6 +378,7 @@ fun BackupScreen(
     importUri?.let { uri ->
         BackupPasswordDialog(
             exporting = false,
+            fileScope = DATA_BACKUP_SCOPE,
             onDismiss = {
                 importUri = null
                 status = "복원을 취소했습니다. 기존 여행 데이터는 유지됩니다."
@@ -405,7 +412,7 @@ fun BackupScreen(
             ) {
                 TripSectionHeading(
                     title = "다른 기기로 이동",
-                    supportingText = "여행 한 건을 파일로 만들거나 이 기기에 추가해요."
+                    supportingText = "여행 한 건의 데이터와 선택한 원본을 암호화해 옮겨요."
                 )
                 TripSecondaryButton(
                     label = "여행 한 건 옮기기",
@@ -416,7 +423,7 @@ fun BackupScreen(
             }
         }
         TripSectionHeading(
-            title = "기기 전체 백업·복원",
+                title = "모든 여행 백업·복원",
             supportingText = existing?.let { "이 기기에 저장된 여행 ${it.size}개" }
                 ?: "기기에 저장된 여행을 확인하고 있어요."
         )
@@ -428,10 +435,10 @@ fun BackupScreen(
             ) {
                 TripSectionHeading(
                     title = "여행 데이터만",
-                    supportingText = "일정, 경비, 메모 등 여행 정보를 암호화해 저장해요."
+                    supportingText = "일정·경비·메모를 비밀번호로 암호화해요. 사진·예약 문서 원본은 제외돼요."
                 )
                 TripPrimaryButton(
-                    label = "암호화 백업 내보내기",
+                    label = "여행 데이터만 암호화 백업",
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { exportDialog = true }
@@ -439,7 +446,7 @@ fun BackupScreen(
                 TripDivider()
                 TripSectionHeading(
                     title = "사진·문서 원본 포함",
-                    supportingText = "여행 정보와 사진, 예약 문서 원본을 함께 저장해요."
+                    supportingText = "여행 데이터와 사진·예약 문서 원본을 함께 비밀번호로 암호화해요."
                 )
                 sourceError?.let { TripErrorState(title = "첨부 확인 필요", description = it) }
                 TripSecondaryButton(
@@ -524,6 +531,11 @@ fun BackupScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textPrimary
                 )
+                Text(
+                    "여행 데이터 · 암호화 .tcb 또는 평문 .json · 사진·예약 문서 원본 제외",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textSecondary
+                )
                 TripSecondaryButton(
                     label = "백업 파일 선택 및 검증",
                     modifier = Modifier.fillMaxWidth(),
@@ -534,6 +546,7 @@ fun BackupScreen(
                         )
                     }
                 )
+                Text(MEDIA_BACKUP_SCOPE, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                 TripSecondaryButton(
                     label = "첨부 포함 백업 선택 및 검증",
                     modifier = Modifier.fillMaxWidth(),
@@ -835,6 +848,7 @@ private data class PendingMediaRestore(
 internal fun BackupPasswordDialog(
     exporting: Boolean,
     onDismiss: () -> Unit,
+    fileScope: String? = null,
     onConfirm: (CharArray) -> Unit
 ) {
     var password by remember { mutableStateOf("") }
@@ -857,6 +871,9 @@ internal fun BackupPasswordDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
             ) {
+                if (fileScope != null) {
+                    Text(fileScope, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
                 Text(if (exporting) "12~128자의 충분히 긴 비밀번호를 설정하세요. 분실 시 복원할 수 없습니다."
                     else "백업을 생성할 때 설정한 비밀번호를 입력해 주세요.")
                 TripTextField(

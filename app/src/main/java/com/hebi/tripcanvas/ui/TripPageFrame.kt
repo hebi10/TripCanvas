@@ -56,6 +56,7 @@ fun TripPageFrame(
     tripName: String? = null,
     floatingAction: (@Composable () -> Unit)? = null,
     contentScrollState: ScrollState = rememberScrollState(),
+    contentOwnsScroll: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = TripDesign.palette
@@ -130,13 +131,15 @@ fun TripPageFrame(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(contentScrollState)
+                            .then(if (contentOwnsScroll) Modifier else Modifier.verticalScroll(contentScrollState))
                             .padding(
                                 start = horizontalGutter, end = horizontalGutter,
-                                top = contentSpacing,
-                                bottom = if (floatButton) {
-                                    with(density) { buttonHeight.toDp() } + TripSpacing.sm + TripSpacing.xs
-                                } else contentSpacing
+                                top = if (contentOwnsScroll) 0.dp else contentSpacing,
+                                bottom = when {
+                                    contentOwnsScroll -> 0.dp
+                                    floatButton -> with(density) { buttonHeight.toDp() } + TripSpacing.sm + TripSpacing.xs
+                                    else -> contentSpacing
+                                }
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {

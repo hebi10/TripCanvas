@@ -7,11 +7,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -21,12 +27,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +79,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private enum class TripListFilter(val label: String, val emptyLabel: String) {
     All("전체", "등록된 여행이 없습니다"),
@@ -117,6 +126,18 @@ fun HomeScreen(
     }
     val state by flow.collectAsState(initial = TripListState.Loading)
     val p = TripDesign.palette
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val term = search.trim()
+    val allTrips = (state as? TripListState.Ready)?.trips
+    val visible = remember(allTrips, term, selectedFilter, now) {
+        val matches = allTrips.orEmpty().filter { trip ->
+            selectedFilter.includes(trip.phase(now)) &&
+                (term.isEmpty() || trip.title.contains(term, true) ||
+                    trip.country.contains(term, true) || trip.city.contains(term, true))
+        }
+        prioritizeTrips(matches, now)
+    }
 
     fun closeSearch() {
         search = ""
@@ -127,9 +148,15 @@ fun HomeScreen(
         title = "TripCanvas",
         contentSpacing = TripSpacing.md,
         compactHeader = true,
+        contentOwnsScroll = true,
         trailingActions = {
             IconButton(
-                onClick = { if (searchVisible) closeSearch() else searchVisible = true },
+                onClick = {
+                    if (searchVisible) closeSearch() else {
+                        searchVisible = true
+                        scope.launch { listState.scrollToItem(0) }
+                    }
+                },
                 modifier = Modifier.size(TripSizes.minimumTouchTarget)
             ) {
                 Icon(
@@ -143,99 +170,110 @@ fun HomeScreen(
             }
         }
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-        ) {
-            Text(
-                "내 여행",
-                modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() },
-                style = MaterialTheme.typography.headlineLarge,
-                color = p.textPrimary
-            )
-            if ((state as? TripListState.Ready)?.trips?.isNotEmpty() == true) {
-                TripPrimaryButton("새 여행 만들기", onCreateTrip, leadingIcon = TripIcons.Add, shape = CircleShape)
-            }
-        }
-        if (searchVisible) {
-            TripTextField(
-                value = search,
-                onValueChange = { search = it },
-                label = "여행 검색",
-                placeholder = "여행명 또는 목적지"
-            )
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
-        ) {
-            TripListFilter.entries.forEach { filter ->
-                TripChoiceChip(
-                    label = filter.label,
-                    selected = filter == selectedFilter,
-                    onClick = { selectedFilter = filter }
-                )
-            }
-        }
-        when (val result = state) {
-            TripListState.Loading -> TripLoadingState("여행 목록을 불러오는 중")
-            TripListState.Failed -> TripErrorState(
-                title = "여행 목록을 불러오지 못했습니다",
-                description = "기기 저장소를 확인한 뒤 다시 시도해 주세요.",
-                onRetry = { refresh++ }
-            )
-            is TripListState.Ready -> {
-                val term = search.trim()
-                val visible = remember(result.trips, term, selectedFilter, now) {
-                    val matches = result.trips.filter { trip ->
-                        selectedFilter.includes(trip.phase(now)) &&
-                            listOf(trip.title, trip.country, trip.city).any { it.contains(term, ignoreCase = true) }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = if (maxWidth >= 776.dp && LocalDensity.current.fontScale < 1.3f) 2 else 1
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(vertical = TripSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+            ) {
+                item(key = "home-title") {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                    ) {
+                        Text(
+                            "내 여행",
+                            modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() },
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = p.textPrimary
+                        )
+                        if (!allTrips.isNullOrEmpty()) {
+                            TripPrimaryButton("새 여행 만들기", onCreateTrip, leadingIcon = TripIcons.Add, shape = CircleShape)
+                        }
                     }
-                    prioritizeTrips(matches, now)
                 }
-                when {
-                    result.trips.isEmpty() -> TripEmptyState(
-                        title = "등록된 여행이 없습니다",
-                        description = "여행을 만들고 일정과 경비를 한곳에서 관리하세요.",
-                        actionLabel = "첫 여행 만들기",
-                        onAction = onCreateTrip
-                    )
-                    visible.isEmpty() && term.isNotEmpty() -> TripEmptyState(
-                        title = "검색 결과가 없습니다",
-                        description = "다른 여행명이나 목적지를 입력해 보세요.",
-                        actionLabel = "검색 지우기",
-                        onAction = { search = "" }
-                    )
-                    visible.isEmpty() -> TripEmptyState(
-                        title = selectedFilter.emptyLabel,
-                        description = "다른 여행 상태를 선택해 보세요.",
-                        actionLabel = "전체 보기",
-                        onAction = { selectedFilter = TripListFilter.All }
-                    )
-                    else -> {
-                        Text("여행 ${visible.size}개", style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
-                        HomeTripList(visible) { entry ->
-                            val trip = entry.trip
-                            TripListCard(
-                                entry = entry,
-                                now = now,
-                                onToday = { onToday(trip.id) },
-                                onOpen = { onOpenTrip(trip.id) },
-                                onEdit = { onEditTrip(trip.id) },
-                                onDelete = { deleteTarget = trip },
-                                showMenu = menuTripId == trip.id,
-                                onMenuChange = { menuTripId = if (it) trip.id else null },
-                                itineraryRepository = itineraryRepository,
-                                checklistRepository = checklistRepository,
-                                expenseRepository = expenseRepository
+                if (searchVisible) {
+                    item(key = "home-search") {
+                        TripTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            label = "여행 검색",
+                            placeholder = "여행명 또는 목적지"
+                        )
+                    }
+                }
+                item(key = "home-filters") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
+                    ) {
+                        TripListFilter.entries.forEach { filter ->
+                            TripChoiceChip(
+                                label = filter.label,
+                                selected = filter == selectedFilter,
+                                onClick = { selectedFilter = filter }
                             )
                         }
                     }
                 }
+                item(key = "home-status") {
+                    when (val result = state) {
+                        TripListState.Loading -> TripLoadingState("여행 목록을 불러오는 중")
+                        TripListState.Failed -> TripErrorState(
+                            title = "여행 목록을 불러오지 못했습니다",
+                            description = "기기 저장소를 확인한 뒤 다시 시도해 주세요.",
+                            onRetry = { refresh++ }
+                        )
+                        is TripListState.Ready -> when {
+                            result.trips.isEmpty() -> TripEmptyState(
+                                title = "등록된 여행이 없습니다",
+                                description = "여행을 만들고 일정과 경비를 한곳에서 관리하세요.",
+                                actionLabel = "첫 여행 만들기",
+                                onAction = onCreateTrip
+                            )
+                            visible.isEmpty() && term.isNotEmpty() -> TripEmptyState(
+                                title = "검색 결과가 없습니다",
+                                description = "다른 여행명이나 목적지를 입력해 보세요.",
+                                actionLabel = "검색 지우기",
+                                onAction = { search = "" }
+                            )
+                            visible.isEmpty() -> TripEmptyState(
+                                title = selectedFilter.emptyLabel,
+                                description = "다른 여행 상태를 선택해 보세요.",
+                                actionLabel = "전체 보기",
+                                onAction = { selectedFilter = TripListFilter.All }
+                            )
+                            else -> Text("여행 ${visible.size}개", style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+                        }
+                    }
+                }
+                homeTripList(visible, columns) { entry ->
+                    val trip = entry.trip
+                    TripListCard(
+                        entry = entry,
+                        now = now,
+                        onToday = { onToday(trip.id) },
+                        onOpen = { onOpenTrip(trip.id) },
+                        onEdit = { onEditTrip(trip.id) },
+                        onDelete = { deleteTarget = trip },
+                        showMenu = menuTripId == trip.id,
+                        onMenuChange = { show ->
+                            if (show) menuTripId = trip.id
+                            else if (menuTripId == trip.id) menuTripId = null
+                        },
+                        itineraryRepository = itineraryRepository,
+                        checklistRepository = checklistRepository,
+                        expenseRepository = expenseRepository
+                    )
+                }
+                item(key = "home-banner") {
+                    TripHomeBanner(canRequestAds = canRequestAds, billingResolved = billingResolved, adFree = adFree)
+                }
             }
         }
-        TripHomeBanner(canRequestAds = canRequestAds, billingResolved = billingResolved, adFree = adFree)
     }
     PlayUpdateDialog {
         val trips = (state as? TripListState.Ready)?.trips
@@ -252,32 +290,31 @@ fun HomeScreen(
     }
 }
 
-@Composable
-private fun HomeTripList(entries: List<HomeTrip>, card: @Composable (HomeTrip) -> Unit) {
-    val p = TripDesign.palette
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 776.dp && LocalDensity.current.fontScale < 1.3f) 2 else 1
-        Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.sm)) {
-            entries.groupBy { it.phase }.forEach { (phase, trips) ->
-                if (phase == TripPhase.Completed && entries.first().phase != phase) {
-                    Text(
-                        "지난 여행",
-                        modifier = Modifier.padding(top = TripSpacing.sm).semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                        color = p.textPrimary
-                    )
-                }
-                if (columns == 1) {
-                    trips.forEach { entry -> key(entry.trip.id) { card(entry) } }
-                } else {
-                    trips.chunked(columns).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.md)) {
-                            pair.forEach { entry ->
-                                key(entry.trip.id) { Box(Modifier.weight(1f)) { card(entry) } }
-                            }
-                            if (pair.size == 1 && !pair.first().featured) Spacer(Modifier.weight(1f))
-                        }
+private fun LazyListScope.homeTripList(
+    entries: List<HomeTrip>,
+    columns: Int,
+    card: @Composable (HomeTrip) -> Unit
+) {
+    entries.groupBy(HomeTrip::phase).forEach { (phase, trips) ->
+        if (phase == TripPhase.Completed && entries.first().phase != phase) {
+            item(key = "home-past-trips") {
+                Text(
+                    "지난 여행",
+                    modifier = Modifier.padding(top = TripSpacing.sm).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TripDesign.palette.textPrimary
+                )
+            }
+        }
+        if (columns == 1) {
+            items(trips, key = { "trip:${it.trip.id}" }) { card(it) }
+        } else {
+            items(trips.chunked(columns), key = { "trip-row:${it.first().trip.id}" }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TripSpacing.md)) {
+                    row.forEach { entry ->
+                        key(entry.trip.id) { Box(Modifier.weight(1f)) { card(entry) } }
                     }
+                    if (row.size == 1 && !row.single().featured) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -312,6 +349,11 @@ private fun TripListCard(
         tripDateRange(trip.startDate, trip.endDate),
         trip.city.ifBlank { trip.country }
     ).filter(String::isNotBlank).joinToString(" · ")
+    if (showMenu) {
+        DisposableEffect(trip.id) {
+            onDispose { onMenuChange(false) }
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpen,
@@ -386,7 +428,7 @@ private fun TripListCard(
             }
             if (active) {
                 TripPrimaryButton(
-                    "오늘 일정 바로가기",
+                    "오늘의 여행 열기",
                     onToday,
                     Modifier.fillMaxWidth(),
                     onFeaturedSurface = true,
@@ -432,7 +474,7 @@ private fun HomeTripMetrics(
     val totals = data.totals
     val metrics = buildList {
         data.schedules?.let { add("일정" to it.toString()) }
-        add("준비물" to "${data.completed} / ${data.total}")
+        add("준비물" to if (data.total == 0) "미등록" else "${data.completed} / ${data.total}")
         val budget = data.budget
         if (budget != null) {
             add("예산" to displayMoney(budget.amountDecimal, budget.currencyCode))

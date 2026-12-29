@@ -19,6 +19,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -85,6 +88,7 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.ui.TripPageFrame
 import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
+import com.hebi.tripcanvas.designsystem.components.rememberTripPlaceButtonAction
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,6 +142,7 @@ fun TripMapScreen(
     embeddedPane: Boolean = false
 ) {
     val p = TripDesign.palette
+    val placeManagement = rememberTripPlaceButtonAction(onManagePlaces)
     val trip by remember(trips, tripId) { trips.observeTrip(tripId) }
         .collectAsState(initial = null)
     val placesResult by remember(places, tripId) { places.observePlaces(tripId) }
@@ -192,14 +197,20 @@ fun TripMapScreen(
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val compactMapHeight = (configuration.screenHeightDp * 0.62f).coerceIn(240f, 520f).dp
-    val pinPlacePanel = embeddedPane || classifyWindowWidth(configuration.screenWidthDp) == TripWindowWidth.Compact
+    val compactSelection = configuration.screenHeightDp < 560 || configuration.screenWidthDp < 360 ||
+        density.fontScale >= 1.3f
+    val pinPlacePanel = !compactSelection &&
+        (embeddedPane || classifyWindowWidth(configuration.screenWidthDp) == TripWindowWidth.Compact)
     val selectedPlacePanel: @Composable () -> Unit = {
         focusedPlace?.let { place ->
             TripMapSelectedPlace(
                 place = place,
                 linked = dateItems.filter { it.placeId == place.id },
                 onDetail = { onPlace(place.id) },
-                onSchedule = onSchedule
+                onSchedule = onSchedule,
+                onClose = { focusPlace("") },
+                initiallyExpanded = !compactSelection,
+                inContent = !pinPlacePanel
             )
         }
     }
@@ -215,8 +226,8 @@ fun TripMapScreen(
         trailingActions = {
             if (onTimeline == null || embeddedPane) {
                 TextButton(
-                    onClick = onManagePlaces,
-                    modifier = Modifier.semantics { contentDescription = "저장 장소 관리" }
+                    onClick = placeManagement.onClick,
+                    modifier = placeManagement.modifier.semantics { contentDescription = "저장 장소 관리" }
                 ) { Text("저장 장소") }
             }
         },
@@ -229,7 +240,8 @@ fun TripMapScreen(
                     onFirst = onTimeline,
                     onSecond = {},
                     thirdLabel = "저장 장소",
-                    onThird = onManagePlaces
+                    onThird = placeManagement.onClick,
+                    thirdModifier = placeManagement.modifier
                 )
             }
         },
@@ -274,7 +286,7 @@ fun TripMapScreen(
                 TripRouteComparisonPanel(
                     selectedDate, schedules, savedPlaces,
                     onSelectDate = { scope.launch { dateRow.bringIntoView() } },
-                    onTimeline = onTimeline,
+                    onTimeline = onTimeline.takeUnless { embeddedPane },
                     onPlace = onPlace
                 )
             }
@@ -318,7 +330,7 @@ fun TripMapScreen(
             ) { width ->
                 val preferred = if (width == TripWindowWidth.Compact) compactMapHeight else 500.dp
                 val mapHeight = (availableHeight ?: preferred).coerceIn(160.dp, preferred)
-                if (embeddedPane || width == TripWindowWidth.Compact) {
+                if (embeddedPane || compactSelection || width == TripWindowWidth.Compact) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.md)
@@ -422,12 +434,23 @@ private fun TripMapSelectedPlace(
     place: PlaceEntity,
     linked: List<ItineraryItemEntity>,
     onDetail: () -> Unit,
-    onSchedule: (String) -> Unit
+    onSchedule: (String) -> Unit,
+    onClose: () -> Unit,
+    initiallyExpanded: Boolean,
+    inContent: Boolean
 ) {
     val p = TripDesign.palette
+    var expanded by rememberSaveable(place.id, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     var showSchedules by remember(place.id) { mutableStateOf(false) }
+    val panelRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(place.id, inContent, expanded) {
+        if (inContent) {
+            withFrameNanos { }
+            panelRequester.bringIntoView()
+        }
+    }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(panelRequester),
         color = p.surfaceSubtle,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
     ) {
@@ -435,20 +458,40 @@ private fun TripMapSelectedPlace(
             modifier = Modifier.padding(TripSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
         ) {
-            Text(
-                if (linked.isEmpty()) "저장 장소"
-                else "${if (linked.any { it.confirmed }) "확정 일정" else "후보 일정"} · ${linked.size}개",
-                style = MaterialTheme.typography.labelMedium,
-                color = p.textSecondary
-            )
-            Text(
-                place.name,
-                style = MaterialTheme.typography.titleLarge,
-                color = p.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { contentDescription = "지도 선택 · ${place.name}" }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    if (expanded) {
+                        Text(
+                            if (linked.isEmpty()) "저장 장소"
+                            else "${if (linked.any { it.confirmed }) "확정 일정" else "후보 일정"} · ${linked.size}개",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = p.textSecondary
+                        )
+                    }
+                    Text(
+                        place.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = p.textPrimary,
+                        maxLines = if (expanded) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { contentDescription = "지도 선택 · ${place.name}" }
+                    )
+                }
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                        contentDescription = if (expanded) "선택 장소 접기" else "선택 장소 펼치기",
+                        tint = p.textPrimary
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(TripIcons.Close, contentDescription = "선택 장소 닫기", tint = p.textPrimary)
+                }
+            }
+            if (!expanded) return@Column
             if (place.address.isNotBlank()) {
                 Text(
                     place.address,
@@ -795,6 +838,7 @@ private fun TripMapCanvas(
         )
     }
     val currentOnSelected by rememberUpdatedState(onSelected)
+    val currentSelectedId by rememberUpdatedState(selectedId)
     DisposableEffect(map) {
         val ready = map
         if (ready == null) {
@@ -806,10 +850,16 @@ private fun TripMapCanvas(
                     *PIN_LAYERS
                 )
                 val placeId = features.firstOrNull()?.getStringProperty("placeId")
-                if (placeId.isNullOrBlank()) false
-                else {
-                    currentOnSelected(placeId)
-                    true
+                when {
+                    !placeId.isNullOrBlank() -> {
+                        currentOnSelected(placeId)
+                        true
+                    }
+                    currentSelectedId.isNotBlank() -> {
+                        currentOnSelected("")
+                        true
+                    }
+                    else -> false
                 }
             }
             ready.addOnMapClickListener(listener)

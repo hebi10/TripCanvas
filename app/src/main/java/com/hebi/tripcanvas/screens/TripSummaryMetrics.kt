@@ -108,8 +108,16 @@ internal fun SummaryExpenses(
         else -> spent
     }
     SummaryLine(label, value, onClick, emphasizeValue = showRemainingFirst) {
+        val exclusions = budgetExclusionLabel(totals.unconvertedByCurrency)
+        if (exclusions != null) {
+            Text(exclusions, style = MaterialTheme.typography.bodyMedium, color = p.warning)
+        }
         if (difference != null && usage != null) {
-            TripProgressIndicator(usage.fraction, "예산 사용률 ${usage.percentage}", warning = usage.overBudget)
+            TripProgressIndicator(
+                usage.fraction,
+                listOfNotNull("예산 사용률 ${usage.percentage}", exclusions).joinToString(" · "),
+                warning = usage.overBudget
+            )
             val description = when {
                 showBalance -> "지출 $spent / 총예산 $planned"
                 usage.overBudget -> "${usage.percentage} 사용 · $difference 초과"
@@ -126,13 +134,6 @@ internal fun SummaryExpenses(
             Text("지출 $spent", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
         } else if (!showBudgetFirst && !showBalance && usage != null) {
             Text("예산 $planned", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-        }
-        totals.unconvertedByCurrency.forEach { (code, value) ->
-            Text(
-                "${displayMoney(value.toPlainString(), code)} 별도 · 미환산 외화 제외",
-                style = MaterialTheme.typography.bodyMedium,
-                color = p.warning
-            )
         }
     }
 }

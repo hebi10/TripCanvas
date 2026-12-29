@@ -46,6 +46,7 @@ import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripFinanceRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
+import com.hebi.tripcanvas.data.local.PlaceEntity
 import com.hebi.tripcanvas.data.local.TripBudgetEntity
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.components.TripDivider
@@ -81,6 +82,8 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -113,7 +116,8 @@ fun TripWorkspaceScreen(
     onExpenses: () -> Unit = {},
     onSettlement: () -> Unit = {},
     onParticipants: () -> Unit = {},
-    onBookings: () -> Unit = {},
+    onBookings: (String?) -> Unit = {},
+    onPlaceDetail: ((String) -> Unit)? = null,
     onLive: () -> Unit = {},
     onMemories: () -> Unit = {},
     onReport: () -> Unit = {},
@@ -142,7 +146,7 @@ fun TripWorkspaceScreen(
     var showDelete by remember(tripId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var savingVisit by remember(tripId) { mutableStateOf(false) }
-    var visitSaved by remember(tripId) { mutableStateOf(false) }
+    var savedVisitTitle by remember(tripId) { mutableStateOf<String?>(null) }
     var visitError by remember(tripId) { mutableStateOf<String?>(null) }
     val p = TripDesign.palette
     TripPageFrame(
@@ -258,27 +262,36 @@ fun TripWorkspaceScreen(
                                         action = {
                                             if (next != null && journal != null) {
                                                 val placeId = next.placeId
-                                                val placeFlow = remember(places, loaded.id, placeId) {
-                                                    if (placeId == null) flowOf(null)
-                                                    else places?.observePlace(loaded.id, placeId) ?: flowOf(null)
+                                                val place = key(loaded.id, placeId) {
+                                                    val placeFlow = remember(places, loaded.id, placeId) {
+                                                        if (placeId == null || places == null) flowOf(null)
+                                                        else summaryPlace { places.observePlace(loaded.id, placeId) }
+                                                    }
+                                                    placeFlow.collectAsState(initial = null).value
                                                 }
-                                                val place by placeFlow.collectAsState(initial = null)
                                                 LiveSummaryCard(
                                                     schedule = next,
                                                     detail = focus.detail.orEmpty(),
                                                     placeName = place?.name,
                                                     saving = savingVisit,
-                                                    onMap = if (placeId == null || onScheduleMap == null) null
-                                                        else { { onScheduleMap(next.date, placeId) } },
+                                                    placeActionLabel = if (place?.hasMapCoordinates() == true) "지도 보기" else "장소 상세",
+                                                    onPlace = when {
+                                                        place == null -> null
+                                                        place.hasMapCoordinates() && onScheduleMap != null ->
+                                                            { { onScheduleMap(next.date, place.id) } }
+                                                        onPlaceDetail != null -> { { onPlaceDetail(place.id) } }
+                                                        else -> null
+                                                    },
                                                     onVisit = {
                                                         if (!savingVisit) {
                                                             savingVisit = true
                                                             visitError = null
-                                                            visitSaved = false
+                                                            savedVisitTitle = null
                                                             scope.launch {
                                                                 try {
-                                                                    visitSaved = journal.checkIn(loaded.id, next.id)
-                                                                    if (!visitSaved) {
+                                                                    if (journal.checkIn(loaded.id, next.id)) {
+                                                                        savedVisitTitle = next.title
+                                                                    } else {
                                                                         visitError = "이미 방문한 일정이거나 일정을 찾을 수 없습니다."
                                                                     }
                                                                 } catch (cancelled: CancellationException) {
@@ -300,9 +313,9 @@ fun TripWorkspaceScreen(
                                                     onClick = primary
                                                 )
                                             }
-                                            if (phase == TripPhase.Active && visitSaved) {
+                                            if (phase == TripPhase.Active && savedVisitTitle != null) {
                                                 Text(
-                                                    "방문을 기록했어요.",
+                                                    "$savedVisitTitle 방문을 기록했어요.",
                                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = p.success
@@ -315,7 +328,9 @@ fun TripWorkspaceScreen(
                                             }
                                             SummaryShortcuts(
                                                 phase, focus.action, data.bookingsToday, onLive,
-                                                onChecklist, onBookings, onQuickExpense
+                                                onChecklist, {
+                                                    onBookings(today.takeIf { phase == TripPhase.Active && data.bookingsToday > 0 })
+                                                }, onQuickExpense
                                             )
                                         },
                                         metrics = {
@@ -343,6 +358,13 @@ fun TripWorkspaceScreen(
         )
     }
 }
+
+// Place metadata can be unavailable while the itinerary is still usable.
+internal fun summaryPlace(observe: () -> Flow<PlaceEntity?>): Flow<PlaceEntity?> =
+    flow { emitAll(observe()) }.catch { error ->
+        if (error is CancellationException || error !is Exception) throw error
+        emit(null)
+    }
 
 private data class SummaryMoney(
     val totals: ExpenseTotals,
@@ -394,7 +416,7 @@ private fun observeSummary(
     val visits = journal?.takeUnless { phase == TripPhase.Upcoming }?.visits(id) ?: flowOf(emptyList())
     val moments = journal?.takeIf { phase == TripPhase.Completed }?.moments(id) ?: flowOf(emptyList())
     val reservations = bookings?.takeIf { phase == TripPhase.Active }?.observe(id)?.map { items ->
-        items.count { it.startAtLocal?.startsWith(today) == true }
+        bookingRows(items, today, "all").size
     } ?: flowOf(0)
     val records = combine(visits, moments, reservations) { rows, media, booked -> Triple(rows, media, booked) }
     val schedules = itinerary?.takeUnless { phase == TripPhase.Completed }?.observeTrip(id) ?: flowOf(emptyList())
@@ -527,7 +549,8 @@ private fun LiveSummaryCard(
     detail: String,
     placeName: String?,
     saving: Boolean,
-    onMap: (() -> Unit)?,
+    placeActionLabel: String,
+    onPlace: (() -> Unit)?,
     onVisit: () -> Unit
 ) {
     val p = TripDesign.palette
@@ -547,11 +570,11 @@ private fun LiveSummaryCard(
                     enabled = !saving, onFeaturedSurface = true, leadingIcon = TripIcons.Check
                 )
             }
-            if (onMap == null) {
+            if (onPlace == null) {
                 visit(Modifier.fillMaxWidth())
             } else {
                 SummaryActions(visit, {
-                    TripSecondaryButton("지도 보기", onMap, it, enabled = !saving, onFeaturedSurface = true)
+                    TripSecondaryButton(placeActionLabel, onPlace, it, enabled = !saving, onFeaturedSurface = true)
                 })
             }
         }
@@ -600,7 +623,7 @@ private fun SummaryShortcuts(
     } else if (phase == TripPhase.Active) {
         SummaryActions(
             { TripSecondaryButton("빠른 지출 등록", onQuickExpense, it) },
-            { TripSecondaryButton("오늘 예약 ${reservations}건", onBookings, it) }
+            { TripSecondaryButton(if (reservations > 0) "오늘 예약 ${reservations}건" else "전체 예약 보기", onBookings, it) }
         )
         if (primary != TripSummaryAction.Today) {
             TripSecondaryButton("오늘의 여행", onLive, Modifier.fillMaxWidth())

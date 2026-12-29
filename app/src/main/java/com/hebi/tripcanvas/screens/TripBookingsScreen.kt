@@ -83,7 +83,8 @@ fun TripBookingsScreen(
     repository: BookingRepository,
     onBack: () -> Unit,
     onCreate: () -> Unit,
-    onEdit: (String) -> Unit
+    onEdit: (String) -> Unit,
+    initialDate: String? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -95,7 +96,8 @@ fun TripBookingsScreen(
     var fileState by remember(tripId) { mutableStateOf<BookingFileState?>(null) }
     val busy = deleting || fileState != null || checking
     var error by remember { mutableStateOf<String?>(null) }
-    var filter by rememberSaveable(tripId) { mutableStateOf("all") }
+    var day by rememberSaveable(tripId, initialDate) { mutableStateOf(initialDate) }
+    var filter by rememberSaveable(tripId, initialDate) { mutableStateOf("all") }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (fileState == BookingFileState.Viewing) fileState = null
@@ -146,13 +148,24 @@ fun TripBookingsScreen(
         }
     ) {
         ArchiveContent(reservations, "예약 자료") { bookings ->
-            val filtered = bookings.filter { filter == "all" || it.type == filter }
-            TripSectionHeading(title = "예약 " + bookings.size + "건")
+            val filtered = bookingRows(bookings, day, filter)
+            TripSectionHeading(title = "예약 ${filtered.size}건", supportingText = day?.let(::tripDateLabel))
+            if (day != null) {
+                TextButton(enabled = !busy, onClick = {
+                    day = null
+                    filter = "all"
+                }) { Text("전체 예약 보기", color = TripDesign.palette.primaryAction) }
+            }
             BookingFilters(filter, enabled = !busy, onSelect = { filter = it })
             if (filtered.isEmpty()) {
                 TripEmptyState(
-                    if (bookings.isEmpty()) "등록된 예약이 없습니다" else "선택한 유형의 예약이 없습니다",
+                    when {
+                        bookings.isEmpty() -> "등록된 예약이 없습니다"
+                        day != null && filter == "all" -> "이 날짜에는 예약이 없습니다"
+                        else -> "선택한 유형의 예약이 없습니다"
+                    },
                     if (bookings.isEmpty()) "예약을 작성하면서 PDF나 이미지를 첨부할 수 있어요."
+                    else if (day != null) "전체 예약을 보거나 새 예약을 추가해 주세요."
                     else "다른 유형을 선택하거나 새 예약을 추가해 주세요."
                 )
             }

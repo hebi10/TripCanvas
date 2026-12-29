@@ -40,6 +40,12 @@ class TripDestinationsTest {
     }
 
     @Test
+    fun bookingsKeepAnOptionalTripLocalDateWithoutChangingTheArchiveEntry() {
+        assertEquals("trip/one/bookings", TripDestinations.bookings("one"))
+        assertEquals("trip/one/bookings?date=2027-05-15", TripDestinations.bookings("one", "2027-05-15"))
+    }
+
+    @Test
     fun wallpaperUsesATravelRouteAndCanCarryTheSelectedDay() {
         val destination = TripDestinations.wallpaper("existing-trip", "2027-05-15")
         assertEquals("trip/existing-trip/wallpaper?date=2027-05-15", destination)
