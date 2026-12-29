@@ -361,7 +361,7 @@ fun TripWorkspaceScreen(
                                                     }
                                                 }
                                                 SummaryShortcuts(
-                                                    phase, focus.action, data.bookingsToday,
+                                                    phase, focus.action, today, data.bookingsToday,
                                                     showDetails, { onTodaySchedule(today) },
                                                     onChecklist, {
                                                         onBookings(today.takeIf { phase == TripPhase.Active && data.bookingsToday > 0 })
@@ -369,7 +369,7 @@ fun TripWorkspaceScreen(
                                                 )
                                             },
                                             metrics = {
-                                                WorkspaceMetrics(data, phase, onSchedule, onChecklist, onExpenses)
+                                                WorkspaceMetrics(data, phase, onChecklist, onExpenses)
                                             }
                                         )
                                     }
@@ -636,6 +636,7 @@ private fun SummaryActions(
 private fun SummaryShortcuts(
     phase: TripPhase,
     primary: TripSummaryAction,
+    date: String,
     reservations: Int,
     onDetails: () -> Unit,
     onTimeline: () -> Unit,
@@ -651,7 +652,9 @@ private fun SummaryShortcuts(
     } else if (phase == TripPhase.Active) {
         if (primary == TripSummaryAction.AddToday) {
             TripSecondaryButton("다른 날짜 보기", onTimeline, Modifier.fillMaxWidth())
-            if (reservations > 0) TripSecondaryButton("예약 ${reservations}건", onBookings, Modifier.fillMaxWidth())
+            if (reservations > 0) {
+                TripSecondaryButton("${bookingListScope(date).title} ${reservations}건", onBookings, Modifier.fillMaxWidth())
+            }
             return
         }
         SummaryActions(
@@ -731,7 +734,6 @@ private fun CompletedSummary(
 private fun WorkspaceMetrics(
     data: SummaryState.Ready,
     phase: TripPhase,
-    onSchedule: () -> Unit,
     onChecklist: () -> Unit,
     onExpenses: () -> Unit
 ) {
@@ -741,8 +743,6 @@ private fun WorkspaceMetrics(
             verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
         ) {
             if (phase == TripPhase.Upcoming) {
-                SummaryLine("일정", "${data.schedules.size}개", onSchedule)
-                TripDivider()
                 SummaryExpenses(data.money.totals, data.budget, showBudgetFirst = true, onClick = onExpenses)
             } else {
                 SummaryExpenses(data.money.totals, data.budget, onClick = onExpenses, showRemainingFirst = true)

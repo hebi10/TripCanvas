@@ -336,7 +336,7 @@ fun TripDayScreen(
                         )
                         if (booked > 0) {
                             TextButton(onClick = { onBookings(selectedDate) }) {
-                                Text("${selected.monthValue}월 ${selected.dayOfMonth}일 예약 ${booked}건")
+                                Text("${bookingListScope(selectedDate).title} ${booked}건")
                             }
                         }
                         if (completed) {

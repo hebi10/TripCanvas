@@ -490,7 +490,7 @@ private fun homeTripSummary(
 private fun HomeTripMetrics(data: HomeTripSummary, ink: Color, secondary: Color) {
     val totals = data.totals
     val metrics = buildList {
-        data.schedules?.let { add("일정" to it.toString()) }
+        data.schedules?.let { add("전체 일정" to it.toString()) }
         add("준비물" to if (data.total == 0) "미등록" else "${data.completed} / ${data.total}")
         val budget = data.budget
         if (budget != null) {

@@ -147,7 +147,7 @@ fun TripFormScreen(
 
     val scroll = rememberScrollState()
     TripPageFrame(
-        title = if (tripId == null) "새 여행" else "여행 편집",
+        title = if (tripId == null) "새 여행" else "여행 정보 수정",
         contentScrollState = scroll,
         onBack = requestBack
     ) {

@@ -217,6 +217,7 @@ internal class JejuJourneyCapture(
         }
         stage("14T09:00", data.copy(itineraries = data.itineraries.filterNot { it.date == "2027-05-14" })) {
             visible("일정 추가")
+            visible("전체 일정")
             assertTrue(!device.hasObject(By.text("오늘 일정 보기")))
             save("tc06-no-schedule-home")
             open(title, "이 날짜에는 일정이 없습니다")
@@ -227,13 +228,35 @@ internal class JejuJourneyCapture(
             device.pressBack()
             visible("여행 일정")
             open("요약 열기", "다른 날짜 보기", true)
+            visible("5월 14일 예약 2건")
             assertTrue(!device.hasObject(By.text("빠른 지출 등록")))
             assertTrue(!device.hasObject(By.text("방문 완료")))
+        }
+        stage("07T10:00", data) {
+            open(title, "제주 도착")
+            open("제주 도착 일정 메뉴", "복제", true)
+            open("복제", "일정 복제")
+            open("새 일정으로 저장", "겹치는 일정")
+            save("tc06-copy-overlap")
+            val before = runBlocking { database.backupDao().snapshot().itineraries }
+            assertTrue(before.size == data.itineraries.size)
+            open("그래도 저장", "시간 겹침")
+            val after = runBlocking { database.backupDao().snapshot().itineraries }
+            assertTrue(after.size == before.size + 1 && after.containsAll(before))
+            assertTrue(after.count { it.title == "제주 도착" } == 2)
         }
         verifyMidnightWithDraft(data)
         val visits = data.itineraries.mapIndexed { i, row ->
             val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
             VisitRecordEntity("visit-$i", id, row.id, row.title, time, row.note, time)
+        }
+        stage("15T18:30", data.copy(visits = visits.take(4))) {
+            open(title, "오늘 일정을 모두 방문했어요")
+            visible("기록 보기")
+            visible("일정 편집")
+            assertFalse(device.hasObject(By.text("방문 완료")))
+            save("tc06-all-visited")
+            open("일정 편집", "동문시장 아침 산책")
         }
         val active = data.copy(visits = visits.take(2))
         val upcoming = active.trips.single().copy(
@@ -312,6 +335,7 @@ internal class JejuJourneyCapture(
         )) {
             open(title, "여행 일정")
             open("요약 열기", "환율 입력", true)
+            save("tc06-review-rate")
             open("환율 입력", "환율·분담 설정")
             device.pressBack()
             visible("여행 요약")
