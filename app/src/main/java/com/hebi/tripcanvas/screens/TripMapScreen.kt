@@ -318,7 +318,7 @@ fun TripMapScreen(
             ) { width ->
                 val preferred = if (width == TripWindowWidth.Compact) compactMapHeight else 500.dp
                 val mapHeight = (availableHeight ?: preferred).coerceIn(160.dp, preferred)
-                if (width == TripWindowWidth.Compact) {
+                if (embeddedPane || width == TripWindowWidth.Compact) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.md)

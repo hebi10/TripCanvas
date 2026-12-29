@@ -12,19 +12,27 @@ import org.junit.Test
 class TripDesignTokensTest {
     @Test
     fun travelPalettesKeepActionsDistinctAndReadable() {
-        assertEquals(Color(0xFFD9E2E8), LightTripPalette.outline)
-        assertEquals(Color(0xFF3B4652), DarkTripPalette.outline)
-        assertEquals(Color(0xFFF7F8FA), LightTripPalette.background)
-        assertEquals(Color(0xFF0F1115), DarkTripPalette.background)
-        assertEquals(Color(0xFF0F766E), LightTripPalette.primaryAction)
-        assertEquals(Color(0xFF2DD4BF), DarkTripPalette.primaryAction)
+        assertEquals(Color(0xFFE0E0E4), LightTripPalette.outline)
+        assertEquals(Color(0xFF38383E), DarkTripPalette.outline)
+        assertEquals(Color(0xFFFFFFFF), LightTripPalette.background)
+        assertEquals(Color(0xFF121214), DarkTripPalette.background)
+        assertEquals(Color(0xFF111111), LightTripPalette.primaryAction)
+        assertEquals(Color(0xFFF5F5F7), DarkTripPalette.primaryAction)
         assertEquals(Color.White, LightTripPalette.onPrimaryAction)
-        assertEquals(Color(0xFF0F1115), DarkTripPalette.onPrimaryAction)
+        assertEquals(Color(0xFF111111), DarkTripPalette.onPrimaryAction)
+        assertEquals(Color(0xFFF5F5F7), LightTripPalette.surfaceSubtle)
+        assertEquals(Color(0xFF111111), LightTripPalette.featuredSurface)
+        assertEquals(Color(0xFF2C2C30), DarkTripPalette.featuredSurface)
         for (palette in listOf(LightTripPalette, DarkTripPalette)) {
             for (surface in listOf(palette.surface, palette.background, palette.surfaceSubtle)) {
                 assertReadable(palette.textPrimary, surface)
                 assertReadable(palette.textSecondary, surface)
+                assertReadable(palette.success, surface)
+                assertReadable(palette.warning, surface)
+                assertReadable(palette.error, surface)
             }
+            assertReadable(palette.onFeaturedSurface, palette.featuredSurface)
+            assertReadable(palette.onFeaturedSurfaceMuted, palette.featuredSurface)
             assertReadable(palette.primaryAction, palette.primaryTint)
             assertReadable(palette.onPrimaryAction, palette.primaryAction)
         }
