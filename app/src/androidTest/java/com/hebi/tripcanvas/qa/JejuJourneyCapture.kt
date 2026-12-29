@@ -14,6 +14,8 @@ import androidx.test.uiautomator.Until
 import com.hebi.tripcanvas.MainActivity
 import com.hebi.tripcanvas.TripApp
 import com.hebi.tripcanvas.data.local.*
+import com.hebi.tripcanvas.data.tripPreferencesRepository
+import com.hebi.tripcanvas.designsystem.theme.TripThemeMode
 import com.hebi.tripcanvas.screens.LocalTripClock
 import java.io.File
 import java.time.Clock
@@ -37,27 +39,35 @@ internal class JejuJourneyCapture(
     private val id = "jeju"
     private fun local(value: String) = LocalDateTime.parse("2027-05-$value").atZone(zone).toInstant()
 
-    private fun waitForPixelLauncher() {
-        // A freshly booted Pixel image can still show the launcher's system dialog.
-        // Never dismiss an error belonging to TripCanvas or any other process.
-        val launcher = By.res("android", "alertTitle").text("Pixel Launcher isn't responding")
-        if (device.hasObject(launcher)) {
-            device.findObject(By.res("android", "aerr_wait").text("Wait"))?.click()
-            assertTrue("Pixel Launcher still obscures the app", device.wait(Until.gone(launcher), 3000))
+    private fun handleLauncherDialog() {
+        // On a fresh CI emulator the launcher may already be unresponsive at boot.
+        // "Wait" schedules the same dialog again, even while the map is rendering.
+        // Match only this system dialog and only act on a button within that panel.
+        val title = By.res("android", "alertTitle").text("Pixel Launcher isn't responding")
+        val panel = device.findObject(By.res("android", "parentPanel").hasDescendant(title)) ?: return
+        val action = if (Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish") {
+            By.res("android", "aerr_close").text("Close app")
+        } else {
+            By.res("android", "aerr_wait").text("Wait")
         }
+        panel.findObject(action)?.click()
+        assertTrue("Pixel Launcher still obscures the app", device.wait(Until.gone(title), 3000))
+        device.waitForIdle()
     }
 
     private fun visible(text: String) {
-        waitForPixelLauncher()
-        if (!device.wait(Until.hasObject(By.text(text)), 12000)) {
-            save("jeju-failure")
-            device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
-            throw AssertionError("Missing $text")
-        }
+        val deadline = SystemClock.uptimeMillis() + 12_000
+        do {
+            handleLauncherDialog()
+            if (device.wait(Until.hasObject(By.text(text)), 1000)) return
+        } while (SystemClock.uptimeMillis() < deadline)
+        save("jeju-failure")
+        device.dumpWindowHierarchy(File(folder, "jeju-failure.xml"))
+        throw AssertionError("Missing $text")
     }
 
     private fun open(label: String, marker: String, description: Boolean = false) {
-        waitForPixelLauncher()
+        handleLauncherDialog()
         navigator.clickVisible(if (description) By.desc(label) else By.text(label), label)
         visible(marker)
     }
@@ -65,7 +75,7 @@ internal class JejuJourneyCapture(
     // Fixed app bars can sit entirely inside the scroll navigator's edge margins
     // on a tablet. Tap the visible app control itself and verify its destination.
     private fun fixedAction(label: String, marker: String, description: Boolean = false) {
-        waitForPixelLauncher()
+        handleLauncherDialog()
         val selector = if (description) By.desc(label) else By.text(label)
         val node = device.wait(Until.findObject(selector.pkg(context.packageName)), 8000)
             ?: throw AssertionError("Missing app action: $label")
@@ -83,7 +93,7 @@ internal class JejuJourneyCapture(
     private fun save(name: String) {
         device.waitForIdle()
         SystemClock.sleep(400)
-        if (name != "jeju-failure") waitForPixelLauncher()
+        if (name != "jeju-failure") handleLauncherDialog()
         assertTrue(folder.isDirectory || folder.mkdirs())
         assertTrue("Screenshot $name", device.takeScreenshot(File(folder, "$name.png")))
     }
@@ -134,7 +144,7 @@ internal class JejuJourneyCapture(
         val ready = By.desc("지도 렌더링 완료 · OpenFreeMap · OpenStreetMap")
         val deadline = SystemClock.uptimeMillis() + 30_000
         while (!device.wait(Until.hasObject(ready), 2_000) && SystemClock.uptimeMillis() < deadline) {
-            waitForPixelLauncher()
+            handleLauncherDialog()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
             }
@@ -283,8 +293,27 @@ internal class JejuJourneyCapture(
         }
         captureImprovements(completed)
         verifyLargeTextSummary(active)
+        captureDarkMode(active)
         if (context.resources.configuration.smallestScreenWidthDp >= 600) {
             verifyExpandedLayout(active)
+        }
+    }
+
+    private fun captureDarkMode(data: TripBackupSnapshot) {
+        val preferences = tripPreferencesRepository(context)
+        try {
+            runBlocking { preferences.saveThemeMode(TripThemeMode.Dark) }
+            stage("15T08:45", data) {
+                open(title, "방문 완료")
+                visible("지도 보기")
+                save("tc05-live-summary-dark")
+                open("경비·정산 열기", "KRW 100,000", true)
+                visible("남은 예산")
+                save("tc05-expenses-dark")
+            }
+        } finally {
+            // The screenshot suite always starts in light mode.
+            runBlocking { preferences.saveThemeMode(TripThemeMode.Light) }
         }
     }
 
