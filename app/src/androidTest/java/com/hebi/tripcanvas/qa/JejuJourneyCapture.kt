@@ -102,10 +102,10 @@ internal class JejuJourneyCapture(
         whenLocal: String,
         data: TripBackupSnapshot,
         beforeLaunch: () -> Unit = {},
+        clock: Clock = Clock.fixed(local(whenLocal), zone),
         actions: (ActivityScenario<MainActivity>) -> Unit
     ) {
         runBlocking { database.backupDao().replaceAll(data) }
-        val clock = Clock.fixed(local(whenLocal), zone)
         beforeLaunch()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -230,6 +230,7 @@ internal class JejuJourneyCapture(
             assertTrue(!device.hasObject(By.text("빠른 지출 등록")))
             assertTrue(!device.hasObject(By.text("방문 완료")))
         }
+        verifyMidnightWithDraft(data)
         val visits = data.itineraries.mapIndexed { i, row ->
             val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
             VisitRecordEntity("visit-$i", id, row.id, row.title, time, row.note, time)
@@ -280,6 +281,9 @@ internal class JejuJourneyCapture(
             open(title, "정산 확인")
             visible("집으로 출발")
             save("tc06-completed-timeline")
+            open("집으로 출발 일정 메뉴", "방문 시각 수정", true)
+            open("방문 시각 수정", "방문 날짜")
+            open("취소", "여행 일정")
             open("요약 열기", "정산 내역 검토", true)
             visible("여행 리포트 보기")
             save("tc05-completed")
@@ -362,6 +366,38 @@ internal class JejuJourneyCapture(
         captureDarkMode(active)
         if (context.resources.configuration.smallestScreenWidthDp >= 600) {
             verifyExpandedLayout(active)
+        }
+    }
+
+    private fun verifyMidnightWithDraft(data: TripBackupSnapshot) {
+        // Move only the injected trip clock. The Android device clock and saved trip stay unchanged.
+        val current = java.util.concurrent.atomic.AtomicReference(local("16T23:59"))
+        val testClock = object : Clock() {
+            override fun getZone() = this@JejuJourneyCapture.zone
+            override fun withZone(zone: ZoneId): Clock = Clock.fixed(current.get(), zone)
+            override fun instant() = current.get()
+        }
+        stage("16T23:59", data, clock = testClock) { scenario ->
+            visible("오늘 일정 보기")
+            open("오늘 일정 보기", "방문 기록 확인")
+            open("방문 기록 확인", "오늘의 일정")
+            visible("방문 기록 없음")
+            val draft = "QA midnight draft"
+            val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000)
+                ?: throw AssertionError("Missing draft field")
+            field.setText(draft)
+            visible(draft)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            current.set(local("17T00:01"))
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            visible("여행 완료 · 3일")
+            visible("작성 중인 방문 메모 · 집으로 출발")
+            visible(draft)
+            assertFalse(device.hasObject(By.text("오늘의 일정")))
+            assertFalse(device.hasObject(By.text("빠른 지출 등록")))
+            assertFalse(device.hasObject(By.text("방문 완료")))
+            assertTrue(runBlocking { database.backupDao().snapshot().visits.isEmpty() })
+            save("tc06-midnight-draft")
         }
     }
 

@@ -154,8 +154,6 @@ fun TripWorkspaceScreen(
     var showDelete by remember(tripId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var savingVisit by remember(tripId) { mutableStateOf(false) }
-    var savedVisitTitle by remember(tripId) { mutableStateOf<String?>(null) }
-    var visitError by remember(tripId) { mutableStateOf<String?>(null) }
     val p = TripDesign.palette
     val clock = LocalTripClock.current
     var expandedDate by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
@@ -232,6 +230,8 @@ fun TripWorkspaceScreen(
                     val timing = loaded.summaryTiming(instant)
                     WorkspaceHeader(loaded, timing.takeUnless { phase == TripPhase.Upcoming }, zone, phase == TripPhase.Active)
                     key(loaded.id, loaded.currencyCode, phase, today, refresh) {
+                        var savedVisitTitle by remember { mutableStateOf<String?>(null) }
+                        var visitError by remember { mutableStateOf<String?>(null) }
                         val summaryFlow = remember(loaded, itineraryRepository, checklistRepository, expenseRepository,
                             journal, finance, bookings) {
                             observeSummary(

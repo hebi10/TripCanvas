@@ -141,7 +141,7 @@ internal fun TripVisitDetails(
 
     val totalDays = ChronoUnit.DAYS.between(LocalDate.parse(data.startDate), LocalDate.parse(data.endDate)) + 1
     val dayNumber = ChronoUnit.DAYS.between(LocalDate.parse(data.startDate), day) + 1
-    TripSectionHeading(title = "오늘의 일정", supportingText = "${tripDateLabel(today)} · 시각순")
+    TripSectionHeading(title = "오늘의 일정", supportingText = "${tripDateLabel(today)} · 다음 일정 우선, 나머지는 시각순")
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)

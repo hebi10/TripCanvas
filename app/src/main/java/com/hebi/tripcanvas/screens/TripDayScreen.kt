@@ -114,6 +114,7 @@ fun TripDayScreen(
     onEdit: (String) -> Unit,
     onCopy: (String) -> Unit,
     onMoveDate: (String) -> Unit,
+    onTripInfo: () -> Unit,
     journal: TravelJournalRepository,
     bookings: BookingRepository,
     onBookings: (String) -> Unit,
@@ -250,6 +251,10 @@ fun TripDayScreen(
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
+                            text = { Text("여행 정보 수정") },
+                            onClick = { showMenu = false; onTripInfo() }
+                        )
+                        DropdownMenuItem(
                             text = { Text("배경화면 만들기") },
                             onClick = {
                                 showMenu = false
@@ -345,7 +350,7 @@ fun TripDayScreen(
                 TripErrorState(
                     title = "일정 작업을 처리하지 못했습니다",
                     description = "여행 날짜 범위를 확인하거나 다시 시도해 주세요.",
-                    onRetry = { failedAction = false }
+                    onRetry = { failedAction = false; refresh++ }
                 )
             }
             when (val result = state) {
@@ -509,7 +514,6 @@ fun TripDayScreen(
         )
     }
 }
-
 
 private data class ScheduleRowContext(
     val visitLabel: String?,

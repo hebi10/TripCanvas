@@ -121,6 +121,7 @@ internal fun TripWorkspaceHost(
                         onAdd = newSchedule, onEdit = editSchedule,
                         onMoveDate = { visit(TripDestinations.moveSchedule(tripId, it)) },
                         onCopy = { visit(TripDestinations.copySchedule(tripId, it)) },
+                        onTripInfo = { visit(TripDestinations.editTrip(tripId)) },
                         journal = journal, bookings = bookings,
                         onBookings = { date -> visit(TripDestinations.bookings(tripId, date)) },
                         onSettlement = { open(TripPage.Settlement) },
