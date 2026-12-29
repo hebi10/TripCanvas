@@ -145,10 +145,15 @@ class TripCanvasTalkBackTest {
 
     private fun setSecure(automation: UiAutomation, key: String, value: String?) {
         require(value == null || value.matches(Regex("[A-Za-z0-9_./:-]*")))
-        val command = if (value == null) "settings delete secure $key"
-            else "settings put secure $key '$value'"
+        val expected = value?.takeIf(String::isNotEmpty)
+        // UiAutomation starts the executable directly, so shell quotes would become part of the value.
+        val command = if (expected == null) "settings delete secure $key"
+            else "settings put secure $key $expected"
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { stream ->
             stream.bufferedReader().readText()
+        }
+        await("secure setting $key") {
+            Settings.Secure.getString(context.contentResolver, key)?.takeIf(String::isNotEmpty) == expected
         }
     }
 }
