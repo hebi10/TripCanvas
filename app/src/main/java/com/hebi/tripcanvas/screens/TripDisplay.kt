@@ -1,11 +1,24 @@
 package com.hebi.tripcanvas.screens
 
+import com.hebi.tripcanvas.data.local.PlaceEntity
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+internal class SchedulePlaceLink(val name: String, val label: String, val open: () -> Unit)
+
+internal fun PlaceEntity.scheduleLink(
+    onMap: (String) -> Unit,
+    onDetail: (String) -> Unit,
+    mapLabel: String = "지도에서 보기"
+): SchedulePlaceLink = if (hasMapCoordinates()) {
+    SchedulePlaceLink(name, mapLabel) { onMap(id) }
+} else {
+    SchedulePlaceLink(name, "장소 상세") { onDetail(id) }
+}
 
 // ISO strings remain the source of truth for route arguments, form fields and Room.
 private val fullDate = DateTimeFormatter.ofPattern("yyyy.MM.dd (E)", Locale.KOREAN)

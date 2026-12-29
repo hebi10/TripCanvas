@@ -117,7 +117,7 @@ fun TripWorkspaceScreen(
     onSettlement: () -> Unit = {},
     onParticipants: () -> Unit = {},
     onBookings: (String?) -> Unit = {},
-    onPlaceDetail: ((String) -> Unit)? = null,
+    onPlaceDetail: (String) -> Unit = {},
     onLive: () -> Unit = {},
     onMemories: () -> Unit = {},
     onReport: () -> Unit = {},
@@ -127,7 +127,7 @@ fun TripWorkspaceScreen(
     onAddSchedule: (String) -> Unit = {},
     onQuickExpense: () -> Unit = {},
     places: PlaceRepository? = null,
-    onScheduleMap: ((String, String) -> Unit)? = null
+    onScheduleMap: (String, String) -> Unit = { _, _ -> }
 ) {
     var refresh by remember(tripId) { mutableIntStateOf(0) }
     val flow = remember(repository, tripId, refresh) {
@@ -261,27 +261,16 @@ fun TripWorkspaceScreen(
                                     SummaryLayout(
                                         action = {
                                             if (next != null && journal != null) {
-                                                val placeId = next.placeId
-                                                val place = key(loaded.id, placeId) {
-                                                    val placeFlow = remember(places, loaded.id, placeId) {
-                                                        if (placeId == null || places == null) flowOf(null)
-                                                        else summaryPlace { places.observePlace(loaded.id, placeId) }
-                                                    }
-                                                    placeFlow.collectAsState(initial = null).value
-                                                }
+                                                val place = schedulePlace(places, loaded.id, next.placeId)
                                                 LiveSummaryCard(
                                                     schedule = next,
                                                     detail = focus.detail.orEmpty(),
-                                                    placeName = place?.name,
+                                                    place = place?.scheduleLink(
+                                                        onMap = { onScheduleMap(next.date, it) },
+                                                        onDetail = onPlaceDetail,
+                                                        mapLabel = "지도 보기"
+                                                    ),
                                                     saving = savingVisit,
-                                                    placeActionLabel = if (place?.hasMapCoordinates() == true) "지도 보기" else "장소 상세",
-                                                    onPlace = when {
-                                                        place == null -> null
-                                                        place.hasMapCoordinates() && onScheduleMap != null ->
-                                                            { { onScheduleMap(next.date, place.id) } }
-                                                        onPlaceDetail != null -> { { onPlaceDetail(place.id) } }
-                                                        else -> null
-                                                    },
                                                     onVisit = {
                                                         if (!savingVisit) {
                                                             savingVisit = true
@@ -356,6 +345,16 @@ fun TripWorkspaceScreen(
             },
             onDismiss = { showDelete = false }
         )
+    }
+}
+
+@Composable
+internal fun schedulePlace(places: PlaceRepository?, tripId: String, placeId: String?): PlaceEntity? {
+    if (places == null || placeId == null) return null
+    return key(places, tripId, placeId) {
+        remember(places, tripId, placeId) {
+            summaryPlace { places.observePlace(tripId, placeId) }
+        }.collectAsState(initial = null).value
     }
 }
 
@@ -547,10 +546,8 @@ private fun SummaryActionPanel(
 private fun LiveSummaryCard(
     schedule: ItineraryItemEntity,
     detail: String,
-    placeName: String?,
+    place: SchedulePlaceLink?,
     saving: Boolean,
-    placeActionLabel: String,
-    onPlace: (() -> Unit)?,
     onVisit: () -> Unit
 ) {
     val p = TripDesign.palette
@@ -561,8 +558,8 @@ private fun LiveSummaryCard(
                 schedule.title, Modifier.semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall, color = p.onFeaturedSurface
             )
-            if (!placeName.isNullOrBlank()) {
-                Text(placeName, style = MaterialTheme.typography.bodyMedium, color = p.onFeaturedSurfaceMuted)
+            if (place != null && place.name.isNotBlank()) {
+                Text(place.name, style = MaterialTheme.typography.bodyMedium, color = p.onFeaturedSurfaceMuted)
             }
             val visit: @Composable (Modifier) -> Unit = {
                 TripPrimaryButton(
@@ -570,11 +567,11 @@ private fun LiveSummaryCard(
                     enabled = !saving, onFeaturedSurface = true, leadingIcon = TripIcons.Check
                 )
             }
-            if (onPlace == null) {
+            if (place == null) {
                 visit(Modifier.fillMaxWidth())
             } else {
                 SummaryActions(visit, {
-                    TripSecondaryButton(placeActionLabel, onPlace, it, enabled = !saving, onFeaturedSurface = true)
+                    TripSecondaryButton(place.label, place.open, it, enabled = !saving, onFeaturedSurface = true)
                 })
             }
         }

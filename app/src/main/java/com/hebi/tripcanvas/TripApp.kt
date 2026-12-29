@@ -432,6 +432,10 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                         }
                                     }
                                 },
+                                places = placeRepository,
+                                onPlaceDetail = { placeId ->
+                                    navController.navigate(TripDestinations.placeDetail(id, placeId))
+                                },
                                 onScheduleMap = { date, placeId ->
                                     navController.navigate(TripDestinations.map(id, date, placeId))
                                 }

@@ -50,6 +50,7 @@ internal fun TripWorkspaceHost(
     var mapDate by rememberSaveable(tripId) { mutableStateOf("all") }
     var focusedPlace by rememberSaveable(tripId) { mutableStateOf("") }
     fun visit(route: String) = nav.navigate(route) { launchSingleTop = true }
+    val placeDetail = { id: String -> visit(TripDestinations.placeDetail(tripId, id)) }
     val managePlaces = { visit(TripDestinations.places(tripId)) }
     val people = { visit(TripDestinations.participants(tripId)) }
     val openChecklist = { visit(TripDestinations.checklist(tripId)) }
@@ -93,7 +94,7 @@ internal fun TripWorkspaceHost(
                 onSettlement = { open(TripPage.Settlement) }, onParticipants = people,
                 onBookings = { date -> visit(TripDestinations.bookings(tripId, date)) },
                 onLive = { visit(TripDestinations.live(tripId)) },
-                onPlaceDetail = { place -> visit(TripDestinations.placeDetail(tripId, place)) },
+                onPlaceDetail = placeDetail,
                 onMemories = memories, onReport = report, onWallpaper = wallpaper,
                 onAddSchedule = newSchedule,
                 onQuickExpense = { visit(TripDestinations.newExpense(tripId, quick = true)) },
@@ -125,6 +126,7 @@ internal fun TripWorkspaceHost(
                         },
                         focusedPlace = focusedPlace,
                         onMapPlace = { id -> focusedPlace = id; showMap(day) },
+                        onPlaceDetail = placeDetail,
                         embeddedPane = splitPane
                     )
                 }
@@ -134,7 +136,7 @@ internal fun TripWorkspaceHost(
                         initialDate = savedDate ?: mapDate, initialPlaceId = focusedPlace,
                         onFocusChanged = { focusedPlace = it },
                         onBack = summary, onSearch = search, onManagePlaces = managePlaces,
-                        onPlace = { id -> visit(TripDestinations.placeDetail(tripId, id)) },
+                        onPlace = placeDetail,
                         onSchedule = editSchedule, onTimeline = { open(TripPage.Day) },
                         onDateChanged = { date ->
                             mapDate = date

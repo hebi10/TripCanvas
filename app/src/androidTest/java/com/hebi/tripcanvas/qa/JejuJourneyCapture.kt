@@ -355,11 +355,20 @@ internal class JejuJourneyCapture(
             open("장소 상세", "장소 편집")
             visible("지도에 표시할 위치가 없어요. 일정에는 그대로 사용할 수 있어요.")
             device.pressBack()
+            open("오늘의 여행", "진행 중")
+            open("장소 상세", "장소 편집")
+            device.pressBack()
+            visible("오늘의 일정")
+            device.pressBack()
             open("방문 완료", "동문시장 아침 산책 방문을 기록했어요.")
             visible("함덕 해변에서 쉬기")
             val visits = runBlocking { database.backupDao().snapshot().visits }
             assertTrue(visits.size == data.visits.size + 1 && visits.count { it.itineraryItemId == first.id } == 1)
             save("tc05-visit-confirmation")
+            open("일정·지도 열기", "여행 일정", true)
+            open("5/15 토", first.title)
+            open("${first.title} 일정 메뉴", "장소 상세", true)
+            open("장소 상세", "장소 편집")
         }
     }
 
@@ -368,7 +377,11 @@ internal class JejuJourneyCapture(
         val action = if (expanded) "접기" else "펼치기"
         val opposite = if (expanded) "펼치기" else "접기"
         assertTrue(device.wait(Until.hasObject(control(action)), 8000))
-        if (!expanded) save("tc05-map-font160")
+        if (!expanded) {
+            awaitMap()
+            assertTrue(device.wait(Until.hasObject(control(action)), 5000))
+            save("tc05-map-font160")
+        }
         fixedAction("선택 장소 $action", "여행 지도", description = true)
         assertTrue(device.wait(Until.hasObject(control(opposite)), 5000))
         fixedAction("선택 장소 닫기", "여행 지도", description = true)

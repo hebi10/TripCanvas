@@ -112,6 +112,7 @@ fun TripDayScreen(
     onDateChanged: (String) -> Unit,
     focusedPlace: String,
     onMapPlace: (String) -> Unit,
+    onPlaceDetail: (String) -> Unit,
     embeddedPane: Boolean = false
 ) {
     val p = TripDesign.palette
@@ -158,9 +159,12 @@ fun TripDayScreen(
     // Do not allow yesterday's rows to be edited under a newly selected date.
     val state by key(selectedDate, refresh) { itemsFlow.collectAsState(initial = DayState.Loading) }
     val places by remember(placeRepository, tripId) {
-        placeRepository.observePlaces(tripId)
+        placeRepository.observePlaces(tripId).catch { error ->
+            if (error is CancellationException || error !is Exception) throw error
+            emit(emptyList())
+        }
     }.collectAsState(initial = emptyList())
-    val placeNames = places.associate { it.id to it.name }
+    val byId = remember(places) { places.associateBy { it.id } }
 
     // Restoring a long day into the short loading state would clamp its saved offset to zero.
     val dayScroll = key(tripId, selectedDate) { rememberScrollState() }
@@ -306,9 +310,9 @@ fun TripDayScreen(
                                     isFirst = index == 0,
                                     isLast = index == timed.lastIndex,
                                     item = item,
-                                    placeName = item.placeId?.let(placeNames::get),
+                                    place = item.placeId?.let(byId::get)?.scheduleLink(onMapPlace, onPlaceDetail),
                                     focused = focusedPlace.isNotBlank() && focusedPlace == item.placeId,
-                                    onMapPlace = onMapPlace,
+
                                     disabled = busy,
                                     canMoveUp = index > 0,
                                     canMoveDown = index < timed.lastIndex,
@@ -363,9 +367,9 @@ fun TripDayScreen(
                         untimed.forEachIndexed { index, item ->
                             ScheduleRow(
                                 item = item,
-                                placeName = item.placeId?.let(placeNames::get),
+                                place = item.placeId?.let(byId::get)?.scheduleLink(onMapPlace, onPlaceDetail),
                                 focused = focusedPlace.isNotBlank() && focusedPlace == item.placeId,
-                                onMapPlace = onMapPlace,
+
                                 disabled = busy,
                                 canMoveUp = index > 0,
                                 canMoveDown = index < untimed.lastIndex,
@@ -452,9 +456,8 @@ private fun ScheduleTimelineRow(
     isFirst: Boolean,
     isLast: Boolean,
     item: ItineraryItemEntity,
-    placeName: String?,
+    place: SchedulePlaceLink?,
     focused: Boolean,
-    onMapPlace: (String) -> Unit,
     disabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -469,7 +472,7 @@ private fun ScheduleTimelineRow(
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
     if (inlineTime) {
         ScheduleRow(
-            item, placeName, focused, onMapPlace, disabled, canMoveUp, canMoveDown, hasConflict,
+            item, place, focused, disabled, canMoveUp, canMoveDown, hasConflict,
             onEdit, onDuplicate, onDelete, onMove
         )
         if (!isLast) Spacer(Modifier.size(TripSpacing.sm))
@@ -520,9 +523,9 @@ private fun ScheduleTimelineRow(
         Spacer(Modifier.width(4.dp))
         ScheduleRow(
             item = item,
-            placeName = placeName,
+            place = place,
             focused = focused,
-            onMapPlace = onMapPlace,
+
             disabled = disabled,
             canMoveUp = canMoveUp,
             canMoveDown = canMoveDown,
@@ -540,9 +543,8 @@ private fun ScheduleTimelineRow(
 @Composable
 private fun ScheduleRow(
     item: ItineraryItemEntity,
-    placeName: String?,
+    place: SchedulePlaceLink?,
     focused: Boolean,
-    onMapPlace: (String) -> Unit,
     disabled: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -610,13 +612,11 @@ private fun ScheduleRow(
                         text = { Text("수정") },
                         onClick = { showMenu = false; onEdit() }
                     )
-                    if (placeName != null) {
-                        item.placeId?.let { id ->
-                            DropdownMenuItem(
-                                text = { Text("지도에서 보기") },
-                                onClick = { showMenu = false; onMapPlace(id) }
-                            )
-                        }
+                    if (place != null) {
+                        DropdownMenuItem(
+                            text = { Text(place.label) },
+                            onClick = { showMenu = false; place.open() }
+                        )
                     }
                     DropdownMenuItem(
                         text = { Text("복제") },
@@ -685,7 +685,7 @@ private fun ScheduleRow(
                             style = MaterialTheme.typography.titleMedium,
                             color = p.textPrimary
                         )
-                        val details = listOfNotNull(placeName, item.note.takeIf { it.isNotBlank() })
+                        val details = listOfNotNull(place?.name, item.note.takeIf { it.isNotBlank() })
                         if (details.isNotEmpty()) {
                             Text(
                                 details.joinToString(" · "),

@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.ItineraryRepository
+import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
@@ -100,6 +101,8 @@ fun TripLiveScreen(
     onExpenses: () -> Unit,
     onMemories: () -> Unit,
     onSchedule: (String) -> Unit,
+    places: PlaceRepository,
+    onPlaceDetail: (String) -> Unit,
     onScheduleMap: (String, String) -> Unit,
     onViewSchedule: (() -> Unit)? = null
 ) {
@@ -245,7 +248,12 @@ fun TripLiveScreen(
                                 onEditVisit = { editingVisitId = it },
                                 onRemoveVisit = { removingVisitId = it },
                                 onSchedule = { onSchedule(item.id) },
-                                onMap = { placeId -> onScheduleMap(item.date, placeId) }
+                                placeLink = {
+                                    schedulePlace(places, tripId, item.placeId)?.scheduleLink(
+                                        onMap = { onScheduleMap(item.date, it) },
+                                        onDetail = onPlaceDetail
+                                    )
+                                }
                             )
                         }
                     }
@@ -358,7 +366,7 @@ private fun LiveScheduleCard(
     onEditVisit: (String) -> Unit,
     onRemoveVisit: (String) -> Unit,
     onSchedule: () -> Unit,
-    onMap: (String) -> Unit
+    placeLink: @Composable () -> SchedulePlaceLink?
 ) {
     val p = TripDesign.palette
     TripSurfacePanel(modifier = Modifier.fillMaxWidth()) {
@@ -429,11 +437,11 @@ private fun LiveScheduleCard(
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)
                     ) {
                         TripSecondaryButton("일정 상세", onSchedule, enabled = savingId == null)
-                        item.placeId?.let { placeId ->
+                        placeLink()?.let { place ->
                             TripSecondaryButton(
-                                label = "지도에서 보기",
+                                label = place.label,
                                 enabled = savingId == null,
-                                onClick = { onMap(placeId) }
+                                onClick = place.open
                             )
                         }
                     }
