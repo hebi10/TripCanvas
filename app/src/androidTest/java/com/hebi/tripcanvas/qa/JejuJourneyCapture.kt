@@ -22,6 +22,7 @@ import java.time.Clock
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
@@ -245,6 +246,7 @@ internal class JejuJourneyCapture(
             assertTrue(after.size == before.size + 1 && after.containsAll(before))
             assertTrue(after.count { it.title == "제주 도착" } == 2)
         }
+        verifySavedDateMove(data)
         verifyMidnightWithDraft(data)
         val visits = data.itineraries.mapIndexed { i, row ->
             val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
@@ -307,6 +309,21 @@ internal class JejuJourneyCapture(
             open("집으로 출발 일정 메뉴", "방문 시각 수정", true)
             open("방문 시각 수정", "방문 날짜")
             open("취소", "여행 일정")
+            open("5/15 토", "동문시장 아침 산책")
+            visible("방문 5/15 09:30")
+            open("동문시장 아침 산책 일정 메뉴", "방문 시각 수정", true)
+            open("방문 시각 수정", "방문 시각")
+            val visitTime = device.wait(Until.findObject(By.clazz("android.widget.EditText").text("09:30")), 5000)
+                ?: throw AssertionError("Missing visit time editor")
+            visitTime.setText("09:41")
+            open("저장", "방문 5/15 09:41")
+            val after = runBlocking { database.backupDao().snapshot() }
+            val original = completed.visits.single { it.titleSnapshot == "동문시장 아침 산책" }
+            val adjusted = original.copy(visitAtUtcMillis = local("15T09:41").toEpochMilli())
+            assertEquals((completed.visits - original + adjusted).toSet(), after.visits.toSet())
+            assertEquals(completed.itineraries.toSet(), after.itineraries.toSet())
+            assertEquals(completed.moments.toSet(), after.moments.toSet())
+            save("tc06-visit-time-saved")
             open("요약 열기", "정산 내역 검토", true)
             visible("여행 리포트 보기")
             save("tc05-completed")
@@ -390,6 +407,44 @@ internal class JejuJourneyCapture(
         captureDarkMode(active)
         if (context.resources.configuration.smallestScreenWidthDp >= 600) {
             verifyExpandedLayout(active)
+        }
+    }
+
+    private fun verifySavedDateMove(data: TripBackupSnapshot) {
+        val original = data.itineraries.single { it.id == "stop-0" }
+        val date = "2027-05-16"
+        // The moved item sorts after these rows and must be scrolled into view on return.
+        val otherRows = (1..16).map { i ->
+            val minute = (i - 1) * 3
+            original.copy(
+                id = "move-fixture-$i", date = date, title = "이동 검증 $i",
+                startTime = "08:${minute.toString().padStart(2, '0')}",
+                endTime = "08:${(minute + 1).toString().padStart(2, '0')}",
+                sortOrder = original.sortOrder + 10 + i
+            )
+        }
+        val fixture = data.itineraries + otherRows
+        stage("07T10:00", data.copy(itineraries = fixture)) {
+            open(title, original.title)
+            open("${original.title} 일정 메뉴", "날짜 이동", true)
+            open("날짜 이동", "취소")
+            val dayLabel = android.icu.text.DateFormat.getInstanceForSkeleton(
+                "yMMMMEEEEd", context.resources.configuration.locales[0]
+            ).apply { timeZone = android.icu.util.TimeZone.getTimeZone("UTC") }
+                .format(java.util.Date.from(java.time.Instant.parse("${date}T00:00:00Z")))
+            navigator.clickVisible(By.textContains(dayLabel), dayLabel)
+            open("확인", "일정 날짜 *  $date")
+            open("일정 저장", "여행 일정")
+            // The app must reveal the row without any test-driven scrolling.
+            visible("이동 검증 16")
+            visible(original.title)
+            val bounds = requireNotNull(device.findObject(By.text(original.title))).visibleBounds
+            assertTrue("Moved item must be visible on return", !bounds.isEmpty)
+            val after = runBlocking { database.backupDao().snapshot().itineraries }
+            val moved = after.single { it.id == original.id }
+            assertEquals(original.copy(date = date, sortOrder = moved.sortOrder, updatedAtMillis = moved.updatedAtMillis), moved)
+            assertEquals(fixture.filterNot { it.id == original.id }.toSet(), after.filterNot { it.id == original.id }.toSet())
+            save("tc06-date-move-saved")
         }
     }
 
