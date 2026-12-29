@@ -63,6 +63,8 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.ExpenseTotals
 import com.hebi.tripcanvas.domain.HomeTrip
+import com.hebi.tripcanvas.domain.homeAction
+import com.hebi.tripcanvas.domain.TripSummaryAction
 import com.hebi.tripcanvas.domain.TripPhase
 import com.hebi.tripcanvas.domain.calculateExpenseTotals
 import com.hebi.tripcanvas.domain.displayMoney
@@ -74,6 +76,7 @@ import com.hebi.tripcanvas.monetization.TripHomeBanner
 import com.hebi.tripcanvas.ui.TripPageFrame
 import com.hebi.tripcanvas.update.PlayUpdateDialog
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -102,7 +105,7 @@ fun HomeScreen(
     repository: TripRepository,
     onOpenSettings: () -> Unit,
     onCreateTrip: () -> Unit,
-    onToday: (String) -> Unit,
+    onTimeline: (String) -> Unit,
     onOpenTrip: (String) -> Unit,
     onEditTrip: (String) -> Unit,
     canRequestAds: Boolean = false,
@@ -255,7 +258,7 @@ fun HomeScreen(
                     TripListCard(
                         entry = entry,
                         now = now,
-                        onToday = { onToday(trip.id) },
+                        onTimeline = { onTimeline(trip.id) },
                         onOpen = { onOpenTrip(trip.id) },
                         onEdit = { onEditTrip(trip.id) },
                         onDelete = { deleteTarget = trip },
@@ -325,7 +328,7 @@ private fun LazyListScope.homeTripList(
 private fun TripListCard(
     entry: HomeTrip,
     now: Instant,
-    onToday: () -> Unit,
+    onTimeline: () -> Unit,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -338,6 +341,12 @@ private fun TripListCard(
     val p = TripDesign.palette
     val trip = entry.trip
     val active = entry.phase == TripPhase.Active
+    val date = if (active) now.atZone(ZoneId.of(trip.timeZoneId)).toLocalDate().toString() else null
+    val metrics = if (checklistRepository != null && expenseRepository != null) {
+        homeTripSummary(entry, itineraryRepository, checklistRepository, expenseRepository, date)
+    } else null
+    val action = metrics?.let { homeAction(entry.phase, it.schedules ?: 0, it.onDate) }
+    val open = if (active && (action == null || action == TripSummaryAction.Visit)) onOpen else onTimeline
     val ink = if (active) p.onFeaturedSurface else p.textPrimary
     val secondary = if (active) p.onFeaturedSurfaceMuted else p.textSecondary
     val status = when (entry.phase) {
@@ -356,7 +365,7 @@ private fun TripListCard(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        onClick = onOpen,
+        onClick = open,
         color = if (active) p.featuredSurface else p.surfaceSubtle,
         contentColor = ink,
         shape = MaterialTheme.shapes.medium
@@ -407,7 +416,7 @@ private fun TripListCard(
                         border = BorderStroke(1.dp, p.outline)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("여행 편집", color = p.textPrimary) },
+                            text = { Text("여행 정보 수정", color = p.textPrimary) },
                             onClick = {
                                 onMenuChange(false)
                                 onEdit()
@@ -423,17 +432,19 @@ private fun TripListCard(
                     }
                 }
             }
-            if (checklistRepository != null && expenseRepository != null) {
-                HomeTripMetrics(entry, itineraryRepository, checklistRepository, expenseRepository, ink, secondary)
-            }
-            if (active) {
-                TripPrimaryButton(
-                    "오늘의 여행 열기",
-                    onToday,
-                    Modifier.fillMaxWidth(),
-                    onFeaturedSurface = true,
-                    trailingIcon = TripIcons.ChevronRight
-                )
+            if (metrics != null && action != null) {
+                HomeTripMetrics(metrics, ink, secondary)
+                if (active) {
+                    TripPrimaryButton(
+                        action.label, open, Modifier.fillMaxWidth(), onFeaturedSurface = true,
+                        trailingIcon = TripIcons.ChevronRight
+                    )
+                } else if (entry.phase == TripPhase.Upcoming) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(action.label, color = ink, style = MaterialTheme.typography.labelLarge)
+                        Icon(TripIcons.ChevronRight, contentDescription = null, tint = ink)
+                    }
+                }
             }
         }
     }
@@ -441,6 +452,7 @@ private fun TripListCard(
 
 private data class HomeTripSummary(
     val schedules: Int?,
+    val onDate: Int,
     val completed: Int,
     val total: Int,
     val totals: ExpenseTotals,
@@ -448,29 +460,34 @@ private data class HomeTripSummary(
 )
 
 @Composable
-private fun HomeTripMetrics(
+private fun homeTripSummary(
     entry: HomeTrip,
     itinerary: ItineraryRepository?,
     checklist: ChecklistRepository,
     expenses: ExpenseRepository,
-    ink: Color,
-    secondary: Color
-) {
+    date: String?
+): HomeTripSummary? {
     val trip = entry.trip
     val showBudget = entry.phase == TripPhase.Upcoming
-    val flow = remember(trip.id, trip.currencyCode, showBudget, itinerary, checklist, expenses) {
+    val flow = remember(trip.id, trip.currencyCode, showBudget, date, itinerary, checklist, expenses) {
         val counts = itinerary?.observeTripCount(trip.id) ?: flowOf(null)
         val budget = if (showBudget) expenses.observeBudget(trip.id) else flowOf(null)
-        combine(counts, checklist.observe(trip.id), expenses.observe(trip.id), budget) {
-                schedules, items, entries, planned ->
+        val onDate = if (date != null && itinerary != null) {
+            itinerary.observeDay(trip.id, date).map { it.size }
+        } else flowOf(0)
+        combine(counts, checklist.observe(trip.id), expenses.observe(trip.id), budget, onDate) {
+                schedules, items, entries, planned, onDateCount ->
             HomeTripSummary(
-                schedules, items.count { it.checked }, items.size,
+                schedules, onDateCount, items.count { it.checked }, items.size,
                 calculateExpenseTotals(entries, trip.currencyCode), planned
             )
         }.catch { /* The trip remains available if a secondary metric cannot be read. */ }
     }
-    val summary by flow.collectAsState(initial = null)
-    val data = summary ?: return
+    return key(flow) { flow.collectAsState(initial = null).value }
+}
+
+@Composable
+private fun HomeTripMetrics(data: HomeTripSummary, ink: Color, secondary: Color) {
     val totals = data.totals
     val metrics = buildList {
         data.schedules?.let { add("일정" to it.toString()) }

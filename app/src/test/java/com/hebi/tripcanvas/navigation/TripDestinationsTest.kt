@@ -40,6 +40,21 @@ class TripDestinationsTest {
     }
 
     @Test
+    fun copyingStartsADraftForTheSameTripWithoutOpeningTheOriginalEditor() {
+        val route = TripDestinations.copySchedule("trip-a", "stop-b")
+        assertEquals("trip/trip-a/schedule/stop-b/copy", route)
+        assertEquals("trip/trip-a/schedule/stop-b/edit", TripDestinations.editSchedule("trip-a", "stop-b"))
+        assertEquals(1, TripDestinations.all.count { it == TripDestinations.CopyScheduleRoute })
+        assertEquals("trip/trip-a/schedule/stop-b/move", TripDestinations.moveSchedule("trip-a", "stop-b"))
+        assertEquals(
+            route,
+            TripDestinations.CopyScheduleRoute
+                .replace("{tripId}", "trip-a")
+                .replace("{itemId}", "stop-b")
+        )
+    }
+
+    @Test
     fun bookingsKeepAnOptionalTripLocalDateWithoutChangingTheArchiveEntry() {
         assertEquals("trip/one/bookings", TripDestinations.bookings("one"))
         assertEquals("trip/one/bookings?date=2027-05-15", TripDestinations.bookings("one", "2027-05-15"))

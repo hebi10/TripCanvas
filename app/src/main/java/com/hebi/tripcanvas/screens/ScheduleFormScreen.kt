@@ -83,16 +83,21 @@ fun ScheduleFormScreen(
     selectedPlaceId: String?,
     onSelectedPlaceConsumed: () -> Unit,
     onBack: () -> Unit,
-    onSaved: (String) -> Unit,
-    onPickPlace: () -> Unit
+    onSaved: (String, String) -> Unit,
+    onPickPlace: () -> Unit,
+    copyFromId: String? = null,
+    moveDate: Boolean = false
 ) {
+    // A copied item only supplies the draft. Only an edit may pass an ID to save().
+    require(itemId == null || copyFromId == null)
+    val sourceId = copyFromId ?: itemId
     val p = TripDesign.palette
     val scope = rememberCoroutineScope()
     val defaults = remember(tripId, initialDate) { ScheduleInput(date = initialDate) }
-    var input by rememberSaveable(tripId, itemId, stateSaver = ScheduleInputSaver) {
+    var input by rememberSaveable(tripId, itemId, copyFromId, stateSaver = ScheduleInputSaver) {
         mutableStateOf(defaults)
     }
-    var hydrated by rememberSaveable(tripId, itemId) { mutableStateOf(itemId == null) }
+    var hydrated by rememberSaveable(tripId, itemId, copyFromId) { mutableStateOf(sourceId == null) }
     var errors by remember { mutableStateOf<Map<ScheduleField, String>>(emptyMap()) }
     var saving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
@@ -104,9 +109,9 @@ fun ScheduleFormScreen(
     val trip by remember(tripRepository, tripId) {
         tripRepository.observeTrip(tripId)
     }.collectAsState(initial = null)
-    val flow = remember(itineraryRepository, tripId, itemId, retry) {
-        if (itemId == null) flowOf<ScheduleFormState>(ScheduleFormState.Ready(null))
-        else itineraryRepository.observeItem(tripId, itemId)
+    val flow = remember(itineraryRepository, tripId, sourceId, retry) {
+        if (sourceId == null) flowOf<ScheduleFormState>(ScheduleFormState.Ready(null))
+        else itineraryRepository.observeItem(tripId, sourceId)
             .map<ItineraryItemEntity?, ScheduleFormState> { ScheduleFormState.Ready(it) }
             .catch { emit(ScheduleFormState.Failed) }
     }
@@ -116,8 +121,8 @@ fun ScheduleFormScreen(
         placeRepository.observePlaces(tripId)
     }.collectAsState(initial = emptyList())
 
-    LaunchedEffect(itemId, original?.id) {
-        if (itemId != null && original != null && !hydrated) {
+    LaunchedEffect(sourceId, original?.id) {
+        if (sourceId != null && original != null && original.id == sourceId && !hydrated) {
             input = original.toInput()
             hydrated = true
         }
@@ -129,7 +134,7 @@ fun ScheduleFormScreen(
         }
     }
 
-    val dirty = hydrated && (if (itemId == null) input != defaults
+    val dirty = hydrated && (if (sourceId == null) input != defaults
         else original != null && input != original.toInput())
     val requestBack = {
         if (!saving) {
@@ -152,11 +157,11 @@ fun ScheduleFormScreen(
         saveFailed = false
         scope.launch {
             try {
-                itineraryRepository.save(
+                val savedId = itineraryRepository.save(
                     tripId = tripId, input = draft, itemId = itemId, allowOverlap = allowOverlap
                 )
                 showOverlap = false
-                onSaved(normalized.date)
+                onSaved(normalized.date, savedId)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: ScheduleOverlapException) {
@@ -171,27 +176,35 @@ fun ScheduleFormScreen(
     }
 
     TripPageFrame(
-        title = if (itemId == null) "일정 추가" else "일정 편집",
+        title = when {
+            copyFromId != null -> "일정 복제"
+            itemId != null -> "일정 편집"
+            else -> "일정 추가"
+        },
         onBack = requestBack,
         contentSpacing = TripSpacing.md
     ) {
         when {
             trip == null || state == ScheduleFormState.Loading ||
-                (itemId != null && original != null && !hydrated) ->
+                (sourceId != null && original != null && !hydrated) ->
                 TripLoadingState("일정 정보를 불러오는 중")
             state == ScheduleFormState.Failed -> TripErrorState(
                 title = "일정을 불러오지 못했습니다",
                 description = "다시 시도해 주세요.",
                 onRetry = { retry++ }
             )
-            itemId != null && original == null -> TripErrorState(
+            sourceId != null && original == null -> TripErrorState(
                 title = "일정을 찾을 수 없습니다",
                 description = "삭제되었거나 다른 여행의 일정입니다."
             )
             else -> {
                 TripSectionHeading(
                     title = "일정 정보",
-                    supportingText = "여행지의 현지 날짜와 시각으로 입력하세요."
+                    supportingText = if (copyFromId != null) {
+                        "날짜와 시각을 확인해 주세요. 저장하면 원본을 유지하고 새 일정을 추가해요."
+                    } else {
+                        "여행지의 현지 날짜와 시각으로 입력하세요."
+                    }
                 )
                 TripTextField(
                     value = input.title,
@@ -202,6 +215,7 @@ fun ScheduleFormScreen(
                 )
                 TripDateField(
                     label = "일정 날짜 *",
+                    openInitially = moveDate,
                     date = input.date,
                     error = errors[ScheduleField.Date],
                     onDateSelected = { input = input.copy(date = it); errors = errors - ScheduleField.Date }
@@ -325,7 +339,11 @@ fun ScheduleFormScreen(
                     )
                 }
                 TripPrimaryButton(
-                    label = if (saving) "저장 중" else "일정 저장",
+                    label = when {
+                        saving -> "저장 중"
+                        copyFromId != null -> "새 일정으로 저장"
+                        else -> "일정 저장"
+                    },
                     onClick = { performSave(allowOverlap = false) },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !saving

@@ -41,6 +41,7 @@ import com.hebi.tripcanvas.data.BookingType
 import com.hebi.tripcanvas.data.ChecklistRepository
 import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripRepository
+import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.components.TripEmptyState
 import com.hebi.tripcanvas.designsystem.components.TripErrorState
 import com.hebi.tripcanvas.designsystem.components.TripLoadingState
@@ -49,10 +50,13 @@ import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
+import com.hebi.tripcanvas.domain.TripPhase
 import com.hebi.tripcanvas.domain.checklistCompletionFraction
 import com.hebi.tripcanvas.domain.checklistCompletionPercent
+import com.hebi.tripcanvas.domain.phase
 import com.hebi.tripcanvas.ui.TripPageFrame
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -61,7 +65,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private data class ArchiveSummary(
-    val title: String,
+    val trip: TripEntity,
     val days: Long,
     val checked: Int,
     val total: Int,
@@ -95,13 +99,13 @@ fun TripArchiveScreen(
             trip?.let {
                 val types = reservations.map { booking -> BookingType.valueOf(booking.type).label }.distinct()
                 ArchiveSummary(
-                    title = it.title,
+                    trip = it,
                     days = ChronoUnit.DAYS.between(LocalDate.parse(it.startDate), LocalDate.parse(it.endDate)) + 1,
                     checked = items.count { item -> item.checked },
                     total = items.size,
                     bookings = when {
                         types.isEmpty() -> "등록된 예약 없음"
-                        types.size <= 2 -> types.joinToString("·") + " ${reservations.size}건"
+                        types.size <= 2 -> "전체 ${reservations.size}건 · " + types.joinToString("·")
                         else -> "전체 ${reservations.size}건 · ${types.size}개 유형"
                     },
                     visits = visits.size,
@@ -117,44 +121,66 @@ fun TripArchiveScreen(
                 TripEmptyState("여행을 찾을 수 없습니다.", "내 여행에서 다른 여행을 선택해 주세요.")
                 return@ArchiveContent
             }
-            Text(info.title, style = MaterialTheme.typography.headlineSmall, color = p.textPrimary)
-            TripSectionHeading("여행 준비", modifier = Modifier.padding(top = TripSpacing.xs))
-            ArchivePair(
-                first = { modifier ->
-                    val percent = checklistCompletionPercent(info.checked, info.total)
-                    ArchiveLink(
-                        title = "준비물",
-                        detail = if (percent == null) "준비물 추가하기" else "${info.checked}/${info.total}개 완료 · $percent%",
-                        icon = Icons.Outlined.CheckCircle,
-                        tint = p.primaryAction,
-                        action = "준비물 열기",
-                        onClick = onChecklist,
-                        modifier = modifier,
-                        progress = if (info.total == 0) null else checklistCompletionFraction(info.checked, info.total)
-                    )
-                },
-                second = { modifier ->
-                    ArchiveLink("예약 자료", info.bookings, Icons.Outlined.Email, p.primaryAction,
-                        "예약 열기", onBookings, modifier)
-                }
-            )
-            TripSectionHeading("방문과 추억", modifier = Modifier.padding(top = TripSpacing.sm))
-            ArchivePair(
-                first = { modifier ->
-                    ArchiveLink("여행 기록", "방문 ${info.visits}건 · 사진·메모 ${info.moments}건",
-                        Icons.Outlined.FavoriteBorder, p.primaryAction, "여행 기록 열기", onMemories, modifier)
-                },
-                second = { modifier ->
-                    ArchiveLink("여행 리포트", "${info.days}일간의 일정과 경비", Icons.Outlined.DateRange,
-                        p.primaryAction, "리포트 열기", onReport, modifier)
-                }
-            )
+            val now = tripClock(ZoneId.of(info.trip.timeZoneId))
+            if (now == null) {
+                TripLoadingState("보관함 불러오는 중")
+                return@ArchiveContent
+            }
+            Text(info.trip.title, style = MaterialTheme.typography.headlineSmall, color = p.textPrimary)
+            if (info.trip.phase(now.toInstant()) == TripPhase.Completed) {
+                ArchiveJournal(info, onMemories, onReport)
+                ArchivePreparation(info, onChecklist, onBookings)
+            } else {
+                ArchivePreparation(info, onChecklist, onBookings)
+                ArchiveJournal(info, onMemories, onReport)
+            }
             TripSectionHeading("여행 도구", modifier = Modifier.padding(top = TripSpacing.sm))
             ArchiveLink("배경화면 만들기", "하루 일정이나 여행지 문장을 이미지로 저장해요.",
                 Icons.Outlined.Create, p.primaryAction, "배경화면 만들기", onWallpaper,
                 modifier = Modifier.fillMaxWidth(), featured = true)
         }
     }
+}
+
+@Composable
+private fun ArchivePreparation(info: ArchiveSummary, onChecklist: () -> Unit, onBookings: () -> Unit) {
+    val p = TripDesign.palette
+    TripSectionHeading("여행 준비", modifier = Modifier.padding(top = TripSpacing.sm))
+    ArchivePair(
+        first = { modifier ->
+            val percent = checklistCompletionPercent(info.checked, info.total)
+            ArchiveLink(
+                title = "전체 준비물",
+                detail = if (percent == null) "준비물 추가하기" else "${info.checked}/${info.total}개 완료 · $percent%",
+                icon = Icons.Outlined.CheckCircle,
+                tint = p.primaryAction,
+                action = "준비물 열기",
+                onClick = onChecklist,
+                modifier = modifier,
+                progress = if (info.total == 0) null else checklistCompletionFraction(info.checked, info.total)
+            )
+        },
+        second = { modifier ->
+            ArchiveLink("예약 자료", info.bookings, Icons.Outlined.Email, p.primaryAction,
+                "예약 열기", onBookings, modifier)
+        }
+    )
+}
+
+@Composable
+private fun ArchiveJournal(info: ArchiveSummary, onMemories: () -> Unit, onReport: () -> Unit) {
+    val p = TripDesign.palette
+    TripSectionHeading("방문과 추억", modifier = Modifier.padding(top = TripSpacing.sm))
+    ArchivePair(
+        first = { modifier ->
+            ArchiveLink("여행 기록", "방문 ${info.visits}건 · 사진·메모 ${info.moments}건",
+                Icons.Outlined.FavoriteBorder, p.primaryAction, "여행 기록 열기", onMemories, modifier)
+        },
+        second = { modifier ->
+            ArchiveLink("여행 리포트", "${info.days}일간의 일정과 경비", Icons.Outlined.DateRange,
+                p.primaryAction, "리포트 열기", onReport, modifier)
+        }
+    )
 }
 
 @Composable

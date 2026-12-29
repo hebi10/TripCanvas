@@ -3,9 +3,10 @@ package com.hebi.tripcanvas.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -24,9 +25,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import com.hebi.tripcanvas.data.TripCurrencyConflictException
 import com.hebi.tripcanvas.data.TripPeriodConflictException
@@ -46,6 +48,7 @@ import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.TripField
 import com.hebi.tripcanvas.domain.TripInput
 import com.hebi.tripcanvas.domain.defaultTripInput
+import com.hebi.tripcanvas.domain.localDay
 import com.hebi.tripcanvas.domain.toInput
 import com.hebi.tripcanvas.domain.validateTrip
 import com.hebi.tripcanvas.ui.TripPageFrame
@@ -54,8 +57,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val TripInputSaver = listSaver<TripInput, String>(
@@ -142,8 +145,10 @@ fun TripFormScreen(
     }
     BackHandler(enabled = dirty || saving) { requestBack() }
 
+    val scroll = rememberScrollState()
     TripPageFrame(
         title = if (tripId == null) "새 여행" else "여행 편집",
+        contentScrollState = scroll,
         onBack = requestBack
     ) {
         when {
@@ -164,6 +169,7 @@ fun TripFormScreen(
                     supportingText = "* 표시는 필수 항목입니다."
                 )
                 TripFormFields(
+                    creating = tripId == null,
                     input = input,
                     errors = errors,
                     onChange = { changed ->
@@ -194,6 +200,9 @@ fun TripFormScreen(
                             val validated = validateTrip(input)
                             if (!validated.isValid) {
                                 errors = validated.errors
+                                if (TripField.Title in errors || TripField.StartDate in errors || TripField.EndDate in errors) {
+                                    scope.launch { scroll.scrollTo(0) }
+                                }
                             } else {
                                 saving = true
                                 saveFailed = false
@@ -247,6 +256,7 @@ fun TripFormScreen(
 
 @Composable
 private fun TripFormFields(
+    creating: Boolean,
     input: TripInput,
     errors: Map<TripField, String>,
     onChange: (TripInput) -> Unit
@@ -260,18 +270,23 @@ private fun TripFormFields(
         supportingText = errors[TripField.Title] ?: "1~80자",
         isError = errors.containsKey(TripField.Title)
     )
+    val clock = LocalTripClock.current
+    val localDay = input.localDay(clock.instant())
     TripSectionHeading(
         title = "여행 기간·목적지",
-        supportingText = "기존 일정이 모두 포함되도록 날짜를 선택해 주세요."
+        supportingText = if (creating) "여행 날짜를 선택해 주세요."
+            else "기존 일정이 모두 포함되도록 날짜를 선택해 주세요."
     )
     val startField: @Composable () -> Unit = {
         TripDateField(label = "시작일 *", date = input.startDate,
             error = errors[TripField.StartDate],
+            initialMonth = input.endDate.ifBlank { localDay.orEmpty() },
             onDateSelected = { onChange(input.copy(startDate = it)) })
     }
     val endField: @Composable () -> Unit = {
         TripDateField(label = "종료일 *", date = input.endDate,
             error = errors[TripField.EndDate],
+            initialMonth = input.startDate.ifBlank { localDay.orEmpty() },
             onDateSelected = { onChange(input.copy(endDate = it)) })
     }
     if (LocalConfiguration.current.screenWidthDp >= 400 && LocalDensity.current.fontScale < 1.3f) {
@@ -282,6 +297,28 @@ private fun TripFormFields(
     } else {
         startField()
         endField()
+    }
+    if (creating) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+        ) {
+            TripSecondaryButton(
+                label = "오늘 하루",
+                enabled = localDay != null,
+                onClick = {
+                    input.localDay(clock.instant())?.let { date ->
+                        onChange(input.copy(startDate = date, endDate = date))
+                    }
+                }
+            )
+            Text(
+                if (localDay == null) "현지 시간대를 확인해 주세요." else "여행지 시간 기준",
+                modifier = Modifier.weight(1f),
+                color = p.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
     TripTextField(
         value = input.country,
@@ -302,7 +339,7 @@ private fun TripFormFields(
     TripOptionalFields(
         title = "현지 설정",
         summary = listOf(
-            localSettingsZoneLabel(input.timeZoneId, input.startDate),
+            localSettingsZoneLabel(input.timeZoneId.trim(), input.startDate.ifBlank { localDay.orEmpty() }),
             input.currencyCode.ifBlank { "통화 미입력" }
         ).joinToString(" · "),
         expandLabel = "시간대·통화 변경",
@@ -381,13 +418,15 @@ fun TripDateField(
     error: String?,
     buttonModifier: Modifier = Modifier.fillMaxWidth(),
     enabled: Boolean = true,
+    initialMonth: String = "",
+    openInitially: Boolean = false,
     onDateSelected: (String) -> Unit
 ) {
-    var showPicker by rememberSaveable { mutableStateOf(false) }
+    var showPicker by rememberSaveable { mutableStateOf(openInitially) }
     val p = TripDesign.palette
     Column(verticalArrangement = Arrangement.spacedBy(TripSpacing.xs)) {
         TripSecondaryButton(
-            label = label + "  " + date,
+            label = label + "  " + date.ifBlank { "선택" },
             onClick = { showPicker = true },
             enabled = enabled,
             modifier = buttonModifier
@@ -397,11 +436,13 @@ fun TripDateField(
         }
     }
     if (showPicker) {
-        val initialMillis = runCatching {
-            LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        fun utcMillis(iso: String): Long? = if (iso.isBlank()) null else runCatching {
+            LocalDate.parse(iso).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         }.getOrNull()
+        val selected = utcMillis(date)
         val state = androidx.compose.material3.rememberDatePickerState(
-            initialSelectedDateMillis = initialMillis
+            initialSelectedDateMillis = selected,
+            initialDisplayedMonthMillis = selected ?: utcMillis(initialMonth)
         )
         DatePickerDialog(
             onDismissRequest = { showPicker = false },

@@ -2,13 +2,13 @@ package com.hebi.tripcanvas
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.DisposableEffect
-import com.hebi.tripcanvas.monetization.TripBillingManager
 import com.hebi.tripcanvas.monetization.TripAdConsent
+import com.hebi.tripcanvas.monetization.TripBillingManager
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -75,7 +75,7 @@ import com.hebi.tripcanvas.screens.TripMapScreen
 import com.hebi.tripcanvas.screens.TripPlaceSearchScreen
 import com.hebi.tripcanvas.screens.TripPlaceDetailScreen
 import com.hebi.tripcanvas.screens.WelcomeScreen
-import com.hebi.tripcanvas.screens.TripLiveScreen
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.hebi.tripcanvas.screens.TripMemoriesScreen
 import com.hebi.tripcanvas.screens.TripReportScreen
 import com.hebi.tripcanvas.screens.TripWallpaperScreen
@@ -94,22 +94,24 @@ private sealed interface SettingsLoadState {
 
 private const val SELECTED_PLACE_ID = "selectedPlaceId"
 private const val SAVED_SCHEDULE_DATE = "savedScheduleDate"
-private const val OPEN_TIMELINE = "openTimeline"
+private const val SAVED_ITEM_ID = "savedItemId"
 
 // Older navigation stacks may restore any of these routes as the tab host.
 private val workspacePages = mapOf(
     TripDestinations.WorkspaceRoute to TripPage.Summary,
+    TripDestinations.LiveRoute to TripPage.Summary,
     TripDestinations.DayRoute to TripPage.Day,
     TripDestinations.ExpensesRoute to TripPage.Expenses,
     TripDestinations.SettlementRoute to TripPage.Settlement
 )
 
-private fun NavController.finishScheduleEdit(date: String) {
+private fun NavController.finishScheduleEdit(date: String, itemId: String) {
     previousBackStackEntry?.let { previous ->
         val route = previous.destination.route
         if (route != null && (route in workspacePages || route == TripDestinations.MapRoute ||
             route == TripDestinations.WallpaperRoute)
         ) {
+            if (route in workspacePages) previous.savedStateHandle[SAVED_ITEM_ID] = itemId
             previous.savedStateHandle[SAVED_SCHEDULE_DATE] = date
         }
     }
@@ -230,6 +232,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
             is SettingsLoadState.Ready -> {
                 key(state.preferences.onboardingCompleted) {
                     val navController = rememberNavController()
+                    val lastEdits = rememberSaveable { hashMapOf<String, String>() }
                     val currentEntry by navController.currentBackStackEntryAsState()
                     fun externalPlaceSearchAction(tripId: String): (() -> Unit)? {
                         if (!photonPlaceSearch.available) return null
@@ -292,7 +295,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 repository = tripRepository,
                                 onOpenSettings = { navController.navigate(TripDestinations.Settings) },
                                 onCreateTrip = { navController.navigate(TripDestinations.CreateTrip) },
-                                onToday = { id -> navController.navigate(TripDestinations.live(id)) },
+                                onTimeline = { id -> navController.navigate(TripDestinations.day(id)) },
                                 onOpenTrip = { id ->
                                     navController.navigate(TripDestinations.workspace(id))
                                 },
@@ -340,7 +343,7 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 tripId = null,
                                 onBack = { navController.popBackStack() },
                                 onSaved = { id ->
-                                    navController.navigate(TripDestinations.workspace(id)) {
+                                    navController.navigate(TripDestinations.day(id)) {
                                         popUpTo(TripDestinations.CreateTrip) { inclusive = true }
                                     }
                                 }
@@ -388,8 +391,8 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 val tripId = requireNotNull(entry.arguments?.getString("tripId"))
                                 val savedDate by entry.savedStateHandle
                                     .getStateFlow(SAVED_SCHEDULE_DATE, "").collectAsState()
-                                val openTimeline by entry.savedStateHandle
-                                    .getStateFlow(OPEN_TIMELINE, false).collectAsState()
+                                val savedItem by entry.savedStateHandle
+                                    .getStateFlow(SAVED_ITEM_ID, "").collectAsState()
                                 TripWorkspaceHost(
                                     tripId = tripId, initial = initial, nav = navController,
                                     trips = tripRepository, itinerary = itineraryRepository, places = placeRepository,
@@ -397,49 +400,15 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                     checklist = checklistRepository, bookings = bookingRepository,
                                     journal = travelJournalRepository, search = externalPlaceSearchAction(tripId),
                                     savedDate = savedDate.takeIf(String::isNotBlank),
-                                    consumeDate = { entry.savedStateHandle[SAVED_SCHEDULE_DATE] = "" },
-                                    openTimeline = openTimeline,
-                                    consumeTimeline = { entry.savedStateHandle[OPEN_TIMELINE] = false }
+                                    savedItem = savedItem,
+                                    lastEditedDate = lastEdits[tripId],
+                                    consumeDate = {
+                                        if (savedDate.isNotBlank()) lastEdits[tripId] = savedDate
+                                        entry.savedStateHandle[SAVED_SCHEDULE_DATE] = ""
+                                        entry.savedStateHandle[SAVED_ITEM_ID] = ""
+                                    }
                                 )
                             }
-                        }
-                        composable(
-                            route = TripDestinations.LiveRoute,
-                            arguments = listOf(navArgument("tripId") { type = NavType.StringType })
-                        ) { entry ->
-                            val id = requireNotNull(entry.arguments?.getString("tripId"))
-                            TripLiveScreen(
-                                tripId = id, trips = tripRepository,
-                                schedules = itineraryRepository, journal = travelJournalRepository,
-                                bookings = bookingRepository,
-                                onBack = { navController.popBackStack() },
-                                onBooking = { booking -> navController.navigate(TripDestinations.editBooking(id, booking)) },
-                                onExpenses = { navController.navigate(TripDestinations.newExpense(id, quick = true)) },
-                                onMemories = { navController.navigate(TripDestinations.memories(id)) },
-                                onSchedule = { scheduleId ->
-                                    navController.navigate(TripDestinations.editSchedule(id, scheduleId))
-                                },
-                                onViewSchedule = {
-                                    val previous = navController.previousBackStackEntry
-                                    if (previous != null && previous.arguments?.getString("tripId") == id &&
-                                        previous.destination.route?.let { it in workspacePages } == true
-                                    ) {
-                                        previous.savedStateHandle[OPEN_TIMELINE] = true
-                                        navController.popBackStack()
-                                    } else {
-                                        navController.navigate(TripDestinations.day(id)) {
-                                            popUpTo(entry.destination.id) { inclusive = true }
-                                        }
-                                    }
-                                },
-                                places = placeRepository,
-                                onPlaceDetail = { placeId ->
-                                    navController.navigate(TripDestinations.placeDetail(id, placeId))
-                                },
-                                onScheduleMap = { date, placeId ->
-                                    navController.navigate(TripDestinations.map(id, date, placeId))
-                                }
-                            )
                         }
                         composable(
                             route = TripDestinations.MemoriesRoute,
@@ -669,32 +638,39 @@ fun TripApp(onThemeResolved: (Boolean) -> Unit) {
                                 }
                             )
                         }
-                        composable(
-                            route = TripDestinations.EditScheduleRoute,
-                            arguments = listOf(
-                                navArgument("tripId") { type = NavType.StringType },
-                                navArgument("itemId") { type = NavType.StringType }
-                            )
-                        ) { entry ->
-                            val tripId = requireNotNull(entry.arguments?.getString("tripId"))
-                            val itemId = requireNotNull(entry.arguments?.getString("itemId"))
-                            val selectedPlace by entry.savedStateHandle
-                                .getStateFlow(SELECTED_PLACE_ID, "").collectAsState()
-                            ScheduleFormScreen(
-                                tripRepository = tripRepository,
-                                itineraryRepository = itineraryRepository,
-                                placeRepository = placeRepository,
-                                tripId = tripId,
-                                itemId = itemId,
-                                initialDate = "",
-                                selectedPlaceId = selectedPlace,
-                                onSelectedPlaceConsumed = { entry.savedStateHandle[SELECTED_PLACE_ID] = "" },
-                                onBack = { navController.popBackStack() },
-                                onSaved = navController::finishScheduleEdit,
-                                onPickPlace = {
-                                    navController.navigate(TripDestinations.pickPlace(tripId))
-                                }
-                            )
+                        listOf(
+                            TripDestinations.EditScheduleRoute, TripDestinations.CopyScheduleRoute,
+                            TripDestinations.MoveScheduleRoute
+                        ).forEach { route ->
+                            composable(
+                                route = route,
+                                arguments = listOf(
+                                    navArgument("tripId") { type = NavType.StringType },
+                                    navArgument("itemId") { type = NavType.StringType }
+                                )
+                            ) { entry ->
+                                val tripId = requireNotNull(entry.arguments?.getString("tripId"))
+                                val itemId = requireNotNull(entry.arguments?.getString("itemId"))
+                                val selectedPlace by entry.savedStateHandle
+                                    .getStateFlow(SELECTED_PLACE_ID, "").collectAsState()
+                                ScheduleFormScreen(
+                                    tripRepository = tripRepository,
+                                    itineraryRepository = itineraryRepository,
+                                    placeRepository = placeRepository,
+                                    tripId = tripId,
+                                    itemId = itemId.takeUnless { route == TripDestinations.CopyScheduleRoute },
+                                    moveDate = route == TripDestinations.MoveScheduleRoute,
+                                    copyFromId = itemId.takeIf { route == TripDestinations.CopyScheduleRoute },
+                                    initialDate = "",
+                                    selectedPlaceId = selectedPlace,
+                                    onSelectedPlaceConsumed = { entry.savedStateHandle[SELECTED_PLACE_ID] = "" },
+                                    onBack = { navController.popBackStack() },
+                                    onSaved = navController::finishScheduleEdit,
+                                    onPickPlace = {
+                                        navController.navigate(TripDestinations.pickPlace(tripId))
+                                    }
+                                )
+                            }
                         }
                         composable(
                             route = TripDestinations.PlacesRoute,

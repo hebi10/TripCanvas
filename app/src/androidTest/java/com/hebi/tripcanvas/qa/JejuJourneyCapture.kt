@@ -164,7 +164,26 @@ internal class JejuJourneyCapture(
         stage("07T10:00", data.copy(expenses = data.expenses.take(1), shares = data.shares.take(2))) {
             visible("D-7")
             save("review-01-home")
-            open(title, "준비물 확인")
+            visible("일정 편집")
+            open(title, "제주 도착")
+            save("tc06-upcoming-timeline")
+            open("제주 도착", "일정 편집")
+            save("tc06-direct-edit")
+            device.pressBack()
+            visible("제주 도착")
+            open("제주 도착 일정 메뉴", "날짜 이동", true)
+            open("날짜 이동", "취소")
+            open("취소", "일정 편집")
+            device.pressBack()
+            visible("제주 도착")
+            open("제주 도착 일정 메뉴", "복제", true)
+            open("복제", "일정 복제")
+            save("tc06-copy-draft")
+            device.pressBack()
+            visible("제주 도착")
+            assertTrue(runBlocking { database.backupDao().snapshot().itineraries.size } == 5)
+            open("요약 열기", "일정 편집", true)
+            visible("준비물 확인")
             visible("예약 자료")
             save("jeju-01-summary")
             open("준비물 확인", "준비 완료 2 / 4")
@@ -196,6 +215,21 @@ internal class JejuJourneyCapture(
             open("첨부 선택", "첨부파일 선택")
             open("취소", "첨부 2개")
         }
+        stage("14T09:00", data.copy(itineraries = data.itineraries.filterNot { it.date == "2027-05-14" })) {
+            visible("일정 추가")
+            assertTrue(!device.hasObject(By.text("오늘 일정 보기")))
+            save("tc06-no-schedule-home")
+            open(title, "이 날짜에는 일정이 없습니다")
+            visible("5월 14일 예약 2건")
+            save("tc06-bookings-only")
+            open("5월 14일 예약 2건", "5월 14일 예약")
+            visible("예약 2건")
+            device.pressBack()
+            visible("여행 일정")
+            open("요약 열기", "다른 날짜 보기", true)
+            assertTrue(!device.hasObject(By.text("빠른 지출 등록")))
+            assertTrue(!device.hasObject(By.text("방문 완료")))
+        }
         val visits = data.itineraries.mapIndexed { i, row ->
             val time = LocalDateTime.parse(row.date + "T" + row.startTime).atZone(zone).toInstant().toEpochMilli()
             VisitRecordEntity("visit-$i", id, row.id, row.title, time, row.note, time)
@@ -206,7 +240,7 @@ internal class JejuJourneyCapture(
             startDate = "2027-05-29", endDate = "2027-05-31"
         )
         stage("15T08:45", active.copy(trips = active.trips + upcoming)) {
-            visible("오늘의 여행 열기")
+            visible("오늘 일정 보기")
             visible("D-14")
             visible("미등록")
             save("tc05-active-home")
@@ -224,10 +258,10 @@ internal class JejuJourneyCapture(
             checkMapDisclosure(expanded = true)
             device.pressBack()
             visible("여행 요약")
-            open("오늘의 여행", "오늘의 일정")
+            open("방문 기록 확인", "오늘의 일정")
             visible("Day 2 / 3")
             visible("동문시장 아침 산책")
-            visible("빠른 지출 등록")
+            reveal("빠른 지출 등록")
             save("jeju-05-live")
             device.pressBack()
             open("방문 완료", "동문시장 아침 산책 방문을 기록했어요.")
@@ -243,7 +277,10 @@ internal class JejuJourneyCapture(
             }
         )
         stage("17T10:00", completed) {
-            open(title, "여행 요약")
+            open(title, "정산 확인")
+            visible("집으로 출발")
+            save("tc06-completed-timeline")
+            open("요약 열기", "정산 내역 검토", true)
             visible("여행 리포트 보기")
             save("tc05-completed")
             open("경비·정산 열기", "KRW 200,000", true)
@@ -269,7 +306,11 @@ internal class JejuJourneyCapture(
             expenses = data.expenses.dropLast(1) + usd,
             shares = data.shares.filterNot { it.expenseId == usd.id }
         )) {
-            open(title, "여행 요약")
+            open(title, "여행 일정")
+            open("요약 열기", "환율 입력", true)
+            open("환율 입력", "환율·분담 설정")
+            device.pressBack()
+            visible("여행 요약")
             open("경비·정산 열기", "미환산 USD 12.50 제외 · 환율 입력", true)
             visible("KRW 110,000")
             save("review-07-pending")
@@ -292,7 +333,7 @@ internal class JejuJourneyCapture(
             expenses = data.expenses.dropLast(1) + converted,
             shares = data.shares.filterNot { it.expenseId == converted.id }
         )) {
-            open(title, "여행 요약")
+            open(title, "여행 일정")
             open("경비·정산 열기", "KRW 93,750", true)
             visible("환산 KRW 16,250")
             assertFalse(device.hasObject(By.text("미환산 USD 12.50 제외 · 환율 입력")))
@@ -301,8 +342,7 @@ internal class JejuJourneyCapture(
         // Reuse the original 2-C fixture for before/after measurements. The
         // four-expense journey above remains independent of this two-item case.
         stage("17T10:00", comparison) {
-            open(title, "여행 요약")
-            open("일정·지도 열기", "여행 일정", true)
+            open(title, "여행 일정")
             open("11/20 금", "공항 도착")
             visible("+ 일정 추가")
             save("compare-03-schedule")
@@ -346,6 +386,8 @@ internal class JejuJourneyCapture(
             visible("오늘 예약 1건")
             save("tc05-in-progress")
             open("오늘 예약 1건", "예약 1건")
+            visible("5월 15일 예약")
+            visible("모든 유형")
             visible("2027.05.15 (토)")
             visible(booking.title)
             assertFalse(device.hasObject(By.text("함덕 바다 숙소")))
@@ -355,7 +397,7 @@ internal class JejuJourneyCapture(
             open("장소 상세", "장소 편집")
             visible("지도에 표시할 위치가 없어요. 일정에는 그대로 사용할 수 있어요.")
             device.pressBack()
-            open("오늘의 여행", "진행 중")
+            open("방문 기록 확인", "진행 중")
             open("장소 상세", "장소 편집")
             device.pressBack()
             visible("오늘의 일정")
@@ -400,7 +442,7 @@ internal class JejuJourneyCapture(
             stage("15T08:45", data.copy(trips = data.trips + samples),
                 beforeLaunch = { start = SystemClock.elapsedRealtime() }
             ) { scenario ->
-                visible("오늘의 여행 열기")
+                visible("오늘 일정 보기")
                 visible("여행 ${size}개")
                 visible("2 / 4")
                 val ready = SystemClock.elapsedRealtime() - start
@@ -545,7 +587,7 @@ internal class JejuJourneyCapture(
             if (it.caption == "서우봉 해안 산책로") it.copy(photoUri = captureUri("jeju-03-map").toString()) else it
         })
         stage("17T10:00", withPhoto) {
-            open(title, "여행 요약")
+            open(title, "여행 일정")
             open("경비·정산 열기", "KRW 200,000", true)
             openSettlement()
             fixedAction("검토 완료로 표시", "정산 요약 보기")

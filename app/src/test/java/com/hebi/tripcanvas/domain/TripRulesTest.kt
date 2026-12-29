@@ -3,6 +3,7 @@ package com.hebi.tripcanvas.domain
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +15,27 @@ class TripRulesTest {
         timeZoneId = "Asia/Seoul",
         currencyCode = "krw"
     )
+
+    @Test fun newTripsRequireAnExplicitStartAndEnd() {
+        val input = defaultTripInput().copy(title = "도쿄")
+        assertEquals("", input.startDate)
+        assertEquals("", input.endDate)
+        val errors = validateTrip(input).errors
+        assertTrue(TripField.StartDate in errors)
+        assertTrue(TripField.EndDate in errors)
+        assertTrue(TripField.EndDate in validateTrip(input.copy(startDate = "2027-05-14")).errors)
+    }
+
+    @Test fun dayTripShortcutUsesTheDestinationAtTheMomentOfSelection() {
+        val instant = Instant.parse("2026-12-31T15:00:00Z")
+        val tokyo = valid.copy(timeZoneId = "Asia/Tokyo")
+        assertEquals("2026-12-31", tokyo.localDay(instant.minusSeconds(1)))
+        assertEquals("2027-01-01", tokyo.localDay(instant))
+        assertEquals("2026-12-31", valid.copy(timeZoneId = "America/Los_Angeles").localDay(instant))
+        assertNull(valid.copy(timeZoneId = "Invalid/Zone").localDay(instant))
+        assertEquals("2026-11-10", tokyo.startDate)
+        assertEquals("2026-11-15", tokyo.endDate)
+    }
 
     @Test fun trimsTitleAndNormalizesCurrency() {
         val result = validateTrip(valid)

@@ -57,7 +57,9 @@ data class SettlementSummary(
     val unconverted: Int,
     val unallocated: Int,
     val includedExpenses: Int,
-    val fingerprint: String
+    val fingerprint: String,
+    val firstMissingRateId: String? = null,
+    val firstMissingSplitId: String? = null
 ) {
     val readyToConfirm: Boolean
         get() = includedExpenses > 0 && unconverted == 0 && unallocated == 0
@@ -199,12 +201,15 @@ fun calculateSettlement(
     val amountsPaid = participants.associate { it.id to 0L }.toMutableMap()
     val amountsOwed = participants.associate { it.id to 0L }.toMutableMap()
     val grouped = shares.groupBy { it.expenseId }
+    var firstMissingRateId: String? = null
+    var firstMissingSplitId: String? = null
     var missingRate = 0
     var missingSplit = 0
     var included = 0
     for (expense in expenses) {
         val total = convertedMinor(expense, baseCurrencyCode, expense.rateToBaseDecimal)
         if (total == null) {
+            if (missingRate == 0) firstMissingRateId = expense.id
             missingRate++
             continue
         }
@@ -218,6 +223,7 @@ fun calculateSettlement(
                     it.baseCurrencyCode != baseCurrencyCode || it.amountMinor < 0
             } || sum != total
         ) {
+            if (missingSplit == 0) firstMissingSplitId = expense.id
             missingSplit++
             continue
         }
@@ -255,7 +261,8 @@ fun calculateSettlement(
     }
     return SettlementSummary(
         baseCurrencyCode, balances, transfers, missingRate, missingSplit, included,
-        settlementFingerprint(baseCurrencyCode, participants, expenses, shares)
+        settlementFingerprint(baseCurrencyCode, participants, expenses, shares),
+        firstMissingRateId, firstMissingSplitId
     )
 }
 

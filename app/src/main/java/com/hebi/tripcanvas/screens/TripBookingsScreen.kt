@@ -97,6 +97,7 @@ fun TripBookingsScreen(
     val busy = deleting || fileState != null || checking
     var error by remember { mutableStateOf<String?>(null) }
     var day by rememberSaveable(tripId, initialDate) { mutableStateOf(initialDate) }
+    val scopeLabel = remember(day) { bookingListScope(day) }
     var filter by rememberSaveable(tripId, initialDate) { mutableStateOf("all") }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -134,7 +135,8 @@ fun TripBookingsScreen(
     }
 
     TripPageFrame(
-        title = "예약 자료",
+        title = scopeLabel.title,
+        compactHeader = day != null,
         contentSpacing = TripSpacing.sm,
         onBack = onBack,
         trailingActions = {
@@ -149,14 +151,14 @@ fun TripBookingsScreen(
     ) {
         ArchiveContent(reservations, "예약 자료") { bookings ->
             val filtered = bookingRows(bookings, day, filter)
-            TripSectionHeading(title = "예약 ${filtered.size}건", supportingText = day?.let(::tripDateLabel))
+            TripSectionHeading(title = "예약 ${filtered.size}건", supportingText = scopeLabel.period)
             if (day != null) {
                 TextButton(enabled = !busy, onClick = {
                     day = null
                     filter = "all"
                 }) { Text("전체 예약 보기", color = TripDesign.palette.primaryAction) }
             }
-            BookingFilters(filter, enabled = !busy, onSelect = { filter = it })
+            BookingFilters(filter, singleDay = day != null, enabled = !busy, onSelect = { filter = it })
             if (filtered.isEmpty()) {
                 TripEmptyState(
                     when {
@@ -238,11 +240,14 @@ fun TripBookingsScreen(
 }
 
 @Composable
-private fun BookingFilters(selected: String, enabled: Boolean, onSelect: (String) -> Unit) {
+private fun BookingFilters(selected: String, singleDay: Boolean, enabled: Boolean, onSelect: (String) -> Unit) {
     Layout(
         modifier = Modifier.fillMaxWidth(),
         content = {
-            TripChoiceChip("전체", selected == "all", onClick = { onSelect("all") }, enabled = enabled)
+            TripChoiceChip(
+                if (singleDay) "모든 유형" else "전체", selected == "all",
+                onClick = { onSelect("all") }, enabled = enabled
+            )
             BookingType.entries.forEach { type ->
                 TripChoiceChip(type.label, selected == type.name, onClick = { onSelect(type.name) }, enabled = enabled)
             }

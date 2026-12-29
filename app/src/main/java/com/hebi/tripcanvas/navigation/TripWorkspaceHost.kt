@@ -42,9 +42,9 @@ internal fun TripWorkspaceHost(
     journal: TravelJournalRepository,
     search: (() -> Unit)?,
     savedDate: String?,
-    consumeDate: () -> Unit,
-    openTimeline: Boolean,
-    consumeTimeline: () -> Unit
+    savedItem: String,
+    lastEditedDate: String?,
+    consumeDate: () -> Unit
 ) {
     var day by rememberSaveable(tripId) { mutableStateOf("") }
     var mapDate by rememberSaveable(tripId) { mutableStateOf("all") }
@@ -62,15 +62,9 @@ internal fun TripWorkspaceHost(
     val editSchedule = { id: String -> visit(TripDestinations.editSchedule(tripId, id)) }
     val split = { id: String -> visit(TripDestinations.expenseSplit(tripId, id)) }
 
-    TripTabShell(tripId, initial) { page, open, expanded ->
-        LaunchedEffect(openTimeline, savedDate) {
-            if (openTimeline) {
-                // Let the timeline resolve today in the trip time zone, even after viewing another day.
-                day = ""
-                mapDate = "all"
-                open(TripPage.Day)
-                consumeTimeline()
-            } else if (savedDate != null && page != TripPage.Day) {
+    TripTabShell(tripId, initial) { page, open, expanded, directEntry ->
+        LaunchedEffect(savedDate, page) {
+            if (savedDate != null && page != TripPage.Day) {
                 if (page == TripPage.Map) {
                     mapDate = savedDate
                     day = savedDate
@@ -93,7 +87,14 @@ internal fun TripWorkspaceHost(
                 onChecklist = openChecklist, onExpenses = { open(TripPage.Expenses) },
                 onSettlement = { open(TripPage.Settlement) }, onParticipants = people,
                 onBookings = { date -> visit(TripDestinations.bookings(tripId, date)) },
-                onLive = { visit(TripDestinations.live(tripId)) },
+                onVisitBooking = { id -> visit(TripDestinations.editBooking(tripId, id)) },
+                onEditSchedule = editSchedule, onSplit = split,
+                onTodaySchedule = { date ->
+                    day = date
+                    mapDate = date
+                    focusedPlace = ""
+                    open(TripPage.Day)
+                },
                 onPlaceDetail = placeDetail,
                 onMemories = memories, onReport = report, onWallpaper = wallpaper,
                 onAddSchedule = newSchedule,
@@ -115,12 +116,22 @@ internal fun TripWorkspaceHost(
                 val timeline: @Composable () -> Unit = {
                     TripDayScreen(
                         tripRepository = trips, itineraryRepository = itinerary, placeRepository = places,
-                        tripId = tripId, onBack = summary, onAdd = newSchedule, onEdit = editSchedule,
+                        tripId = tripId,
+                        onBack = { if (directEntry) nav.popBackStack() else summary() },
+                        onAdd = newSchedule, onEdit = editSchedule,
+                        onMoveDate = { visit(TripDestinations.moveSchedule(tripId, it)) },
+                        onCopy = { visit(TripDestinations.copySchedule(tripId, it)) },
+                        journal = journal, bookings = bookings,
+                        onBookings = { date -> visit(TripDestinations.bookings(tripId, date)) },
+                        onSettlement = { open(TripPage.Settlement) },
+                        onMemories = memories, lastEditedDate = lastEditedDate,
+                        savedItem = savedItem,
                         onPlaces = managePlaces, onMap = showMap,
                         onWallpaper = { date -> visit(TripDestinations.wallpaper(tripId, date)) },
                         savedScheduleDate = savedDate.takeIf { page == TripPage.Day },
                         onSavedScheduleDateConsumed = consumeDate,
                         activeDate = day, onDateChanged = { date ->
+                            if (day.isNotBlank() && date != day) focusedPlace = ""
                             day = date
                             if (splitPane) mapDate = date
                         },

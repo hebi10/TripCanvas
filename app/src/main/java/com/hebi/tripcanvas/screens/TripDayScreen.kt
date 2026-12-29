@@ -1,7 +1,7 @@
 package com.hebi.tripcanvas.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,50 +11,55 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
-import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
-import com.hebi.tripcanvas.designsystem.components.rememberTripPlaceButtonAction
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.hebi.tripcanvas.data.BookingRepository
 import com.hebi.tripcanvas.data.ItineraryRepository
 import com.hebi.tripcanvas.data.PlaceRepository
+import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripRepository
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
 import com.hebi.tripcanvas.data.local.TripEntity
@@ -66,16 +71,20 @@ import com.hebi.tripcanvas.designsystem.components.TripPrimaryButton
 import com.hebi.tripcanvas.designsystem.components.TripSectionHeading
 import com.hebi.tripcanvas.designsystem.components.TripStatusTag
 import com.hebi.tripcanvas.designsystem.components.TripStatusTone
+import com.hebi.tripcanvas.designsystem.components.TripViewSwitch
+import com.hebi.tripcanvas.designsystem.components.rememberTripPlaceButtonAction
 import com.hebi.tripcanvas.designsystem.icons.TripIcons
 import com.hebi.tripcanvas.designsystem.theme.TripDesign
 import com.hebi.tripcanvas.designsystem.tokens.TripSizes
 import com.hebi.tripcanvas.designsystem.tokens.TripSpacing
 import com.hebi.tripcanvas.domain.scheduleOverlaps
 import com.hebi.tripcanvas.ui.TripPageFrame
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
@@ -103,6 +112,15 @@ fun TripDayScreen(
     onBack: () -> Unit,
     onAdd: (String) -> Unit,
     onEdit: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    onMoveDate: (String) -> Unit,
+    journal: TravelJournalRepository,
+    bookings: BookingRepository,
+    onBookings: (String) -> Unit,
+    onSettlement: () -> Unit,
+    onMemories: () -> Unit,
+    lastEditedDate: String?,
+    savedItem: String,
     onPlaces: () -> Unit,
     onMap: (String) -> Unit = {},
     onWallpaper: ((String) -> Unit)? = null,
@@ -133,6 +151,34 @@ fun TripDayScreen(
     val tripState by tripFlow.collectAsState(initial = DayTripState.Loading)
     val trip = (tripState as? DayTripState.Ready)?.trip
     val clock = LocalTripClock.current
+    val localNow = tripClock(trip?.let { ZoneId.of(it.timeZoneId) })
+    val visits by remember(journal, tripId, refresh) {
+        journal.visits(tripId).map { rows -> rows.associateBy { it.itineraryItemId } }
+            .catch { if (it is CancellationException) throw it; failedAction = true }
+    }.collectAsState(initial = null)
+    val reservations by remember(bookings, tripId, refresh) {
+        bookings.observe(tripId).catch { if (it is CancellationException) throw it; failedAction = true }
+    }.collectAsState(initial = emptyList())
+    var visitItem by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
+    var revealItem by rememberSaveable(tripId) { mutableStateOf("") }
+    fun rowContext(item: ItineraryItemEntity): ScheduleRowContext {
+        val visit = visits?.get(item.id)
+        val time = localNow
+        val status = when {
+            visit != null && time != null -> {
+                val at = Instant.ofEpochMilli(visit.visitAtUtcMillis).atZone(time.zone)
+                "방문 " + at.format(DateTimeFormatter.ofPattern("M/d HH:mm", Locale.KOREAN))
+            }
+            visits != null && time != null && LocalDate.parse(item.date).isBefore(time.toLocalDate()) ->
+                "방문 기록 없음"
+            else -> null
+        }
+        return ScheduleRowContext(
+            status, onMoveDate = { onMoveDate(item.id) },
+            onEditTime = if (visit != null) ({ visitItem = item.id }) else null,
+            reveal = revealItem == item.id, onRevealed = { revealItem = "" }
+        )
+    }
     LaunchedEffect(trip?.startDate, trip?.endDate, trip?.timeZoneId, savedScheduleDate, clock) {
         val current = trip ?: return@LaunchedEffect
         val start = LocalDate.parse(current.startDate)
@@ -141,6 +187,7 @@ fun TripDayScreen(
             val savedDate = runCatching { LocalDate.parse(savedScheduleDate) }.getOrNull()
             onSavedScheduleDateConsumed()
             if (savedDate != null && savedDate in start..end) {
+                revealItem = savedItem
                 onDateChanged(savedScheduleDate)
                 return@LaunchedEffect
             }
@@ -148,7 +195,7 @@ fun TripDayScreen(
         val oldDate = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
         if (oldDate == null || oldDate.isBefore(start) || oldDate.isAfter(end)) {
             val today = clock.instant().atZone(ZoneId.of(current.timeZoneId)).toLocalDate()
-            onDateChanged(today.coerceIn(start, end).toString())
+            onDateChanged(initialScheduleDate(start, end, today, lastEditedDate).toString())
         }
     }
     val itemsFlow = remember(itineraryRepository, tripId, selectedDate, refresh) {
@@ -270,11 +317,28 @@ fun TripDayScreen(
                         style = MaterialTheme.typography.titleLarge,
                         color = p.textPrimary
                     )
-                    Text(
-                        text = tripZoneLabel(current.timeZoneId, selectedDate),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = p.textSecondary
-                    )
+                    val booked = bookingRows(reservations, selectedDate, "all").size
+                    val completed = localNow?.toLocalDate()?.isAfter(end) == true
+                    FlowRow(
+                        verticalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(TripSpacing.sm)
+                    ) {
+                        Text(
+                            text = tripZoneLabel(current.timeZoneId, selectedDate),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textSecondary,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+                        if (booked > 0) {
+                            TextButton(onClick = { onBookings(selectedDate) }) {
+                                Text("${selected.monthValue}월 ${selected.dayOfMonth}일 예약 ${booked}건")
+                            }
+                        }
+                        if (completed) {
+                            TextButton(onClick = onMemories) { Text("방문·사진 기록") }
+                            TextButton(onClick = onSettlement) { Text("정산 확인") }
+                        }
+                    }
                 }
             }
             if (failedAction) {
@@ -302,7 +366,10 @@ fun TripDayScreen(
                         )
                     } else {
                         if (timed.isNotEmpty()) {
-                            TripSectionHeading(title = "시간 지정 일정")
+                            TripSectionHeading(
+                                title = "시간 지정 일정",
+                                supportingText = if (timed.size > 1) "직접 정한 순서 · 카드를 누르면 수정할 수 있어요" else null
+                            )
                         }
                         Column(Modifier.fillMaxWidth()) {
                             timed.forEachIndexed { index, item ->
@@ -323,22 +390,8 @@ fun TripDayScreen(
                                         )
                                     },
                                     onEdit = { onEdit(item.id) },
-                                    onDuplicate = {
-                                        if (!busy) {
-                                            busy = true
-                                            scope.launch {
-                                                try {
-                                                    itineraryRepository.duplicate(tripId, item.id)
-                                                } catch (error: CancellationException) {
-                                                    throw error
-                                                } catch (error: Exception) {
-                                                    failedAction = true
-                                                } finally {
-                                                    busy = false
-                                                }
-                                            }
-                                        }
-                                    },
+                                    context = rowContext(item),
+                                    onDuplicate = { if (!busy) onCopy(item.id) },
                                     onDelete = { deleteTarget = item },
                                     onMove = { offset ->
                                         if (!busy && offset != 0) {
@@ -380,22 +433,8 @@ fun TripDayScreen(
                                     )
                                 },
                                 onEdit = { onEdit(item.id) },
-                                onDuplicate = {
-                                    if (!busy) {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                itineraryRepository.duplicate(tripId, item.id)
-                                            } catch (error: CancellationException) {
-                                                throw error
-                                            } catch (error: Exception) {
-                                                failedAction = true
-                                            } finally {
-                                                busy = false
-                                            }
-                                        }
-                                    }
-                                },
+                                context = rowContext(item),
+                                onDuplicate = { if (!busy) onCopy(item.id) },
                                 onDelete = { deleteTarget = item },
                                 onMove = { offset ->
                                     if (!busy && offset != 0) {
@@ -421,6 +460,27 @@ fun TripDayScreen(
                 }
             }
         }
+    }
+    val editing = visitItem?.let { visits?.get(it) }
+    if (editing != null && localNow != null) {
+        EditVisitTimeDialog(
+            visit = editing, zone = localNow.zone, onDismiss = { visitItem = null },
+            onSave = { timestamp ->
+                visitItem = null
+                busy = true
+                scope.launch {
+                    try {
+                        if (!journal.updateVisitTime(tripId, editing.id, timestamp)) failedAction = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failedAction = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        )
     }
     deleteTarget?.let { target ->
         TripConfirmDialog(
@@ -451,6 +511,14 @@ fun TripDayScreen(
 }
 
 
+private data class ScheduleRowContext(
+    val visitLabel: String?,
+    val onMoveDate: () -> Unit,
+    val onEditTime: (() -> Unit)?,
+    val reveal: Boolean,
+    val onRevealed: () -> Unit
+)
+
 @Composable
 private fun ScheduleTimelineRow(
     isFirst: Boolean,
@@ -463,6 +531,7 @@ private fun ScheduleTimelineRow(
     canMoveDown: Boolean,
     hasConflict: Boolean,
     onEdit: () -> Unit,
+    context: ScheduleRowContext,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onMove: (Int) -> Unit
@@ -473,7 +542,7 @@ private fun ScheduleTimelineRow(
     if (inlineTime) {
         ScheduleRow(
             item, place, focused, disabled, canMoveUp, canMoveDown, hasConflict,
-            onEdit, onDuplicate, onDelete, onMove
+            onEdit, context, onDuplicate, onDelete, onMove
         )
         if (!isLast) Spacer(Modifier.size(TripSpacing.sm))
         return
@@ -531,6 +600,7 @@ private fun ScheduleTimelineRow(
             canMoveDown = canMoveDown,
             hasConflict = hasConflict,
             onEdit = onEdit,
+            context = context,
             onDuplicate = onDuplicate,
             onDelete = onDelete,
             onMove = onMove,
@@ -550,6 +620,7 @@ private fun ScheduleRow(
     canMoveDown: Boolean,
     hasConflict: Boolean,
     onEdit: () -> Unit,
+    context: ScheduleRowContext,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onMove: (Int) -> Unit,
@@ -618,6 +689,16 @@ private fun ScheduleRow(
                             onClick = { showMenu = false; place.open() }
                         )
                     }
+                    context.onEditTime?.let { editTime ->
+                        DropdownMenuItem(
+                            text = { Text("방문 시각 수정") },
+                            onClick = { showMenu = false; editTime() }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("날짜 이동") },
+                        onClick = { showMenu = false; context.onMoveDate() }
+                    )
                     DropdownMenuItem(
                         text = { Text("복제") },
                         onClick = { showMenu = false; onDuplicate() }
@@ -640,8 +721,17 @@ private fun ScheduleRow(
             }
         }
     }
+    val requester = remember(item.id) { BringIntoViewRequester() }
+    LaunchedEffect(item.id, context.reveal) {
+        if (context.reveal) {
+            androidx.compose.runtime.withFrameNanos { }
+            requester.bringIntoView()
+            context.onRevealed()
+        }
+    }
     Surface(
         modifier = modifier.fillMaxWidth()
+            .bringIntoViewRequester(requester)
             .onSizeChanged { heightPx = it.height }
             .offset { IntOffset(0, dragY.roundToInt()) }
             .zIndex(if (dragY == 0f) 0f else 1f),
@@ -659,7 +749,11 @@ private fun ScheduleRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(
-                        modifier = Modifier.weight(1f).padding(vertical = TripSpacing.xxs),
+                        modifier = Modifier.weight(1f)
+                            .heightIn(min = TripSizes.minimumTouchTarget)
+                            .clickable(enabled = !disabled, role = Role.Button,
+                                onClickLabel = "${item.title} 일정 수정", onClick = onEdit)
+                            .padding(vertical = TripSpacing.xxs),
                         verticalArrangement = Arrangement.spacedBy(TripSpacing.xxs)
                     ) {
                         if (showTimeInCard) {
@@ -685,6 +779,9 @@ private fun ScheduleRow(
                             style = MaterialTheme.typography.titleMedium,
                             color = p.textPrimary
                         )
+                        context.visitLabel?.let { label ->
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+                        }
                         val details = listOfNotNull(place?.name, item.note.takeIf { it.isNotBlank() })
                         if (details.isNotEmpty()) {
                             Text(
@@ -704,6 +801,16 @@ private fun ScheduleRow(
             }
         }
     }
+}
+
+internal fun initialScheduleDate(
+    start: LocalDate, end: LocalDate, today: LocalDate, lastEdited: String?
+): LocalDate {
+    if (today.isBefore(start) && lastEdited != null) {
+        val previous = runCatching { LocalDate.parse(lastEdited) }.getOrNull()
+        if (previous != null && previous in start..end) return previous
+    }
+    return today.coerceIn(start, end)
 }
 
 internal fun visibleScheduleDates(

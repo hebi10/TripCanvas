@@ -2,6 +2,20 @@ package com.hebi.tripcanvas.screens
 
 import com.hebi.tripcanvas.data.local.BookingAttachmentEntity
 import com.hebi.tripcanvas.data.local.BookingEntity
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+
+internal data class BookingListScope(val title: String, val period: String)
+
+internal fun bookingListScope(day: String?): BookingListScope {
+    if (day == null) return BookingListScope("예약 자료", "여행 전체")
+    val date = try {
+        LocalDate.parse(day)
+    } catch (_: DateTimeParseException) {
+        return BookingListScope("예약 자료", "날짜 확인 필요")
+    }
+    return BookingListScope("${date.monthValue}월 ${date.dayOfMonth}일 예약", tripDateLabel(day))
+}
 
 internal fun bookingRows(bookings: List<BookingEntity>, day: String?, type: String): List<BookingEntity> {
     if (day == null && type == "all") return bookings

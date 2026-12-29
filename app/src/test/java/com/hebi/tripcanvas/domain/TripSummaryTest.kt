@@ -74,6 +74,17 @@ class TripSummaryTest {
         }
     }
 
+    @Test fun homeEntryUsesOnlyTheSelectedTripsLocalDay() {
+        val instant = Instant.parse("2027-05-13T15:00:00Z")
+        val la = trip.copy(timeZoneId = "America/Los_Angeles")
+        assertEquals(TripSummaryAction.Visit, homeAction(trip.phase(instant), 3, 1))
+        assertEquals(TripSummaryAction.CheckSchedule, homeAction(la.phase(instant), 3, 1))
+        assertEquals(TripSummaryAction.FirstSchedule, homeAction(TripPhase.Upcoming, 0, 0))
+        assertEquals(TripSummaryAction.AddToday, homeAction(TripPhase.Active, 3, 0))
+        assertEquals(TripSummaryAction.AddToday, homeAction(TripPhase.Active, 0, 0))
+        assertEquals(TripSummaryAction.CheckSchedule, homeAction(TripPhase.Completed, 3, 1))
+    }
+
     @Test fun anEmptyDayOffersEditingWithoutAnnouncingALiveTrip() {
         val tomorrow = item.copy(date = "2027-05-16")
         val empty = todayFocus(listOf(tomorrow), emptySet(), trip.timeZoneId, now)
@@ -131,6 +142,8 @@ class TripSummaryTest {
         assertEquals(TripSummaryAction.Report, completedFocus(null, null).action)
         val solo = settlement.copy(balances = settlement.balances.take(1), transfers = emptyList(), unallocated = 1)
         assertEquals(TripSummaryAction.Report, completedFocus(solo, null).action)
+        val soloForeign = solo.copy(unconverted = 1, firstMissingRateId = "usd")
+        assertEquals("usd", completedFocus(soloForeign, null).expenseToReview)
         assertEquals(TripSummaryAction.Report, completedFocus(settlement.copy(transfers = emptyList()), null).action)
         assertEquals(TripSummaryAction.Report, completedFocus(settlement, settlement.fingerprint).action)
         assertEquals("검토 완료", completedFocus(settlement, settlement.fingerprint).detail)
