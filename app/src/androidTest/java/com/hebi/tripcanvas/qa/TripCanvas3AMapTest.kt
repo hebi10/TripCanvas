@@ -46,48 +46,56 @@ class TripCanvas3AMapTest {
     fun mapSavedPlaceAndItineraryNavigationUseRealScreens() {
         val db = TripDatabase.get(context)
         device.executeShellCommand("settings put system font_scale 1.0")
-        runBlocking {
-            tripPreferencesRepository(context).completeOnboarding()
-            tripPreferencesRepository(context).saveThemeMode(TripThemeMode.Light)
-            db.backupDao().replaceAll(
-                TripBackupSnapshot(
-                    trips = listOf(
-                        TripEntity(
-                            "qa3a", "제주 장소 여행", "2026-11-10", "2026-11-12",
-                            "대한민국", "제주", "Asia/Seoul", "KRW",
-                            "", "가고 싶은 장소와 일정을 정리", 1L, 1L
-                        )
-                    ),
-                    places = listOf(
-                        PlaceEntity(
-                            "qa3a-place", "qa3a", "제주국제공항", "제주시 공항로 2", "",
-                            33.5104, 126.4914, 1L, 1L,
-                            "Photon/OSM", "N:6789", 1_000L
-                        ),
-                        PlaceEntity(
-                            "qa3a-no-coord", "qa3a", "좌표 없는 장소", "", "",
-                            null, null, 1L, 1L
-                        ),
-                        PlaceEntity(
-                            "qa3a-alternate", "qa3a", "제주도청", "제주시 문연로 6", "",
-                            33.4888, 126.4975, 1L, 1L
-                        )
-                    ),
-                    itineraries = listOf(
-                        ItineraryItemEntity(
-                            "qa3a-item", "qa3a", "2026-11-11", "공항 도착",
-                            "10:00", "10:30", "qa3a-place", "", false,
-                            true, 0, 1L, 1L
-                        )
-                    ),
-                    expenses = emptyList(), budgets = emptyList(), checklist = emptyList()
-                )
-            )
-        }
+        var stage = "seed-storage"
         try {
+            val fixture = TripBackupSnapshot(
+                trips = listOf(
+                    TripEntity(
+                        "qa3a", "제주 장소 여행", "2026-11-10", "2026-11-12",
+                        "대한민국", "제주", "Asia/Seoul", "KRW",
+                        "", "가고 싶은 장소와 일정을 정리", 1L, 1L
+                    )
+                ),
+                places = listOf(
+                    PlaceEntity(
+                        "qa3a-place", "qa3a", "제주국제공항", "제주시 공항로 2", "",
+                        33.5104, 126.4914, 1L, 1L,
+                        "Photon/OSM", "N:6789", 1_000L
+                    ),
+                    PlaceEntity(
+                        "qa3a-no-coord", "qa3a", "좌표 없는 장소", "", "",
+                        null, null, 1L, 1L
+                    ),
+                    PlaceEntity(
+                        "qa3a-alternate", "qa3a", "제주도청", "제주시 문연로 6", "",
+                        33.4888, 126.4975, 1L, 1L
+                    )
+                ),
+                itineraries = listOf(
+                    ItineraryItemEntity(
+                        "qa3a-item", "qa3a", "2026-11-11", "공항 도착",
+                        "10:00", "10:30", "qa3a-place", "", false,
+                        true, 0, 1L, 1L
+                    )
+                ),
+                expenses = emptyList(), budgets = emptyList(), checklist = emptyList()
+            )
+            runBlocking {
+                tripPreferencesRepository(context).completeOnboarding()
+                tripPreferencesRepository(context).saveThemeMode(TripThemeMode.Light)
+                db.backupDao().replaceAll(fixture)
+                val stored = db.backupDao().tripSnapshot("qa3a")
+                assertTrue("Trip did not persist", stored.trips == fixture.trips)
+                assertTrue("Place seeds differ", stored.places.toSet() == fixture.places.toSet())
+                assertTrue("Itinerary seed differs", stored.itineraries == fixture.itineraries)
+            }
+            stage = "home-list"
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                awaitText("제주 장소 여행")
+                dismissLauncherAnr()
+                val visible = device.wait(Until.hasObject(By.text("제주 장소 여행")), 20_000)
+                assertTrue("Saved trip missing from home list", visible)
                 capture("01-home-light")
+                stage = "trip-workspace"
                 click("제주 장소 여행")
                 awaitText("여행 일정")
                 click("요약 열기")
@@ -102,7 +110,9 @@ class TripCanvas3AMapTest {
                 }
                 click("전체")
                 awaitText("여행 지도")
+                stage = "map-pins"
                 awaitRenderedMapPins(scenario)
+                stage = "map-interactions"
                 assertOverviewPinsInsideMap(
                     scenario,
                     listOf(LatLng(33.5104, 126.4914), LatLng(33.4888, 126.4975))
@@ -287,6 +297,23 @@ class TripCanvas3AMapTest {
                 assertTrue(!device.hasObject(By.text("차량")) && !device.hasObject(By.text("경로 조회")))
                 capture("11-route-single-stop-dark-font160")
             }
+        } catch (failure: Throwable) {
+            runCatching {
+                val dir = evidenceDir()
+                val state = when {
+                    device.hasObject(By.text("여행 목록을 불러오는 중")) -> "loading"
+                    device.hasObject(By.text("여행 목록을 불러오지 못했습니다")) -> "load-error"
+                    device.hasObject(By.text("제주 장소 여행")) -> "trip-visible"
+                    else -> "not-visible"
+                }
+                File(dir, "99-stage.txt").writeText(
+                    "stage=$stage\npackage=${device.currentPackageName}\nhome=$state\n" +
+                        "mapLoading=${device.hasObject(By.textStartsWith("지도를 불러오는 중"))}\n"
+                )
+                device.takeScreenshot(File(dir, "99-stage.png"))
+                device.dumpWindowHierarchy(File(dir, "99-stage.xml"))
+            }.onFailure { failure.addSuppressed(it) }
+            throw AssertionError("3-A failed at $stage", failure)
         } finally {
             device.executeShellCommand("settings put system font_scale 1.0")
         }

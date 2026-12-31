@@ -1,37 +1,29 @@
 name: TripCanvas V2 Journal Design Evidence
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches: [main]
-    paths:
-      - 'app/src/main/**'
-      - 'app/src/androidTest/**'
-      - '.github/workflows/ui-v2-journal-review.yml'
-      - '.github/scripts/run-design-journal-qa.sh'
-      - '.github/scripts/run-design-evidence-qa.sh'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: design-v2-journal-${{ github.event.pull_request.head.sha }}
+  group: design-v2-journal-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   design-evidence:
-    if: github.repository == 'hebi10/TripCanvas' && github.event.pull_request.head.repo.full_name == 'hebi10/TripCanvas' && github.head_ref == 'ui/tc-design-v2-journal-20261125'
+    if: github.repository == 'hebi10/TripCanvas'
     name: design-journal-phone
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify candidate source and record provenance
         env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_SHA: ${{ github.sha }}
           SUITE: journal
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -65,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: design-v2-journal-${{ github.event.pull_request.head.sha }}
+          name: design-v2-journal-${{ github.sha }}
           path: qa-output/
           retention-days: 14
           if-no-files-found: warn

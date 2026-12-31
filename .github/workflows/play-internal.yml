@@ -1,4 +1,5 @@
 name: Play internal release
+run-name: TripCanvas ${{ inputs.mode }} v${{ inputs.version_code }}
 
 # FINAL-RELEASE-FREEZE: do not upload an AAB after each main merge.
 # Re-enable automated releases only after an explicit new user authorization.
@@ -62,7 +63,7 @@ jobs:
           esac
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Require exact main source and successful build job
@@ -72,6 +73,18 @@ jobs:
           PLAY_REQUESTED_MODE: ${{ inputs.mode }}
           PLAY_FINAL_RELEASE_APPROVED: ${{ inputs.final_release_confirmed }}
         run: python3 scripts/play/source.py
+      - name: Verify all required device jobs before signing
+        if: steps.source.outputs.release_mode == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -c 'from scripts.ops09.internal_release_pipeline import verify_latest_final_qa; verify_latest_final_qa()'
+
+      - name: Block a duplicate signed build after acquiring the Play queue
+        if: steps.source.outputs.release_mode == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: python3 scripts/ops09/trip_build.py guard
 
   gates:
     needs: source
@@ -193,6 +206,10 @@ jobs:
           python3 scripts/release_signing.py verify-apk --apk app/build/outputs/apk/release/app-release.apk --apksigner "${ANDROID_HOME}/build-tools/36.0.0/apksigner"
       - name: Require real release ELF AAB and APK 16 KB checks
         run: python3 scripts/play/verify_native.py --bundle app/build/outputs/bundle/release/app-release.aab --apk app/build/outputs/apk/release/app-release.apk --bundletool "$RUNNER_TEMP/bundletool.jar" --zipalign "${ANDROID_HOME}/build-tools/36.0.0/zipalign" --report output/play-native.json --allow-no-native
+      - name: Bind the signed file to this builder and configuration
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: python3 scripts/ops09/trip_build.py record
       - name: Preserve verified bootstrap AAB and signed APK
         uses: actions/upload-artifact@v4
         with:
@@ -200,6 +217,7 @@ jobs:
           path: |
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/receipt.json
           if-no-files-found: error
           retention-days: 14
       - name: Reject stale source immediately before upload

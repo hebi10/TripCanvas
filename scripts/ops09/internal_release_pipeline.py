@@ -28,7 +28,7 @@ CONFIG = {
     "focuslock": ("emulator-smoke.yml", "Android CI", 2, True),
     "homecrew": ("ui-r09-device-matrix.yml", "Android CI", 6, True),
     "talksullae": ("qa-2d.yml", "Android verification", 7, False),
-    "tripcanvas": ("final-device-qa.yml", "TripCanvas Android CI", 7, True),
+    "tripcanvas": ("final-device-qa.yml", "TripCanvas Android CI", 15, True),
     "livetranscribe-android": ("responsive-qa.yml", "Private Android APK", 2, False),
     "pushoffice_app": ("final-device-qa.yml", "Push Office UI validation", 4, False),
     "petworld": ("final-device-qa.yml", "Android CI", 9, True),
@@ -80,6 +80,60 @@ def initial_settings(environ):
     require(not (environ.get("CLOUD_PILOT") == "true" and
                  environ.get("CLOUD_PRODUCTION") == "true"), "Choose one GalliPick cloud environment")
     return repo, name, sha, qa, fast, min_qa_jobs
+
+
+FINAL_QA_JOBS = frozenset({
+    "Fresh install and first trip evidence",
+    "Verify exact frozen main SHA",
+    "backup-integrity / a06-backup-content-uri-api35",
+    "compatibility-apis / api-29-room-and-launch",
+    "compatibility-apis / api-36-room-and-launch",
+    "compatibility-apis / public-policy-http-and-content",
+    "finance-phone-tablet / 3b-screen-qa-phone",
+    "finance-phone-tablet / 3b-screen-qa-tablet",
+    "map-phone-tablet / map-qa-phone",
+    "map-phone-tablet / map-qa-tablet",
+    "room-migration / android-build",
+    "room-migration / room-migration-instrumentation",
+    "room-migration / validate-source",
+    "screens-phone-tablet / screen-qa-phone",
+    "screens-phone-tablet / screen-qa-tablet",
+})
+
+
+def validate_final_jobs(jobs):
+    for name in sorted(FINAL_QA_JOBS):
+        matches = [job for job in jobs if job.get("name") == name]
+        require(len(matches) == 1 and matches[0].get("status") == "completed"
+                and matches[0].get("conclusion") == "success",
+                "Missing, ambiguous or unsuccessful device QA: " + name)
+
+
+def verify_final_run(run, api, repo, sha):
+    require(run.get("head_sha") == sha and run.get("head_branch") == "main"
+            and run.get("event") == "workflow_dispatch"
+            and run.get("path") == ".github/workflows/final-device-qa.yml"
+            and run.get("status") == "completed" and run.get("conclusion") == "success",
+            "Invalid final device QA provenance")
+    result = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")
+    jobs = result["jobs"]
+    require(len(jobs) == result.get("total_count") <= 100, "Incomplete final QA response")
+    validate_final_jobs(jobs)
+    print(f"Verified final device jobs: {run['html_url']} (attempt {run['run_attempt']})")
+
+
+def verify_latest_final_qa():
+    repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
+
+    def api(path):
+        return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+
+    result = api(f"repos/{repo}/actions/workflows/final-device-qa.yml/runs"
+                 f"?head_sha={sha}&branch=main&event=workflow_dispatch&per_page=100")
+    latest = max(result["workflow_runs"], key=lambda r: (r["run_number"], r["run_attempt"]))
+    verify_final_run(latest, api, repo, sha)
+    require(api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] == sha,
+            "main moved before signing")
 
 
 class Orchestrator:
@@ -202,6 +256,8 @@ class Orchestrator:
 
     def checked_device_qa(self, run_id):
         jobs = self.jobs(run_id)
+        if self.name == "tripcanvas":
+            validate_final_jobs(jobs)
         successful = [j for j in jobs if j.get("status") == "completed"
                       and j.get("conclusion") == "success"]
         require(len(successful) >= self.min_qa_jobs, "Device QA matrix is incomplete")
