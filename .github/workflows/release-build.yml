@@ -49,6 +49,10 @@ jobs:
       VERSION_CODE: ${{ inputs.version_code }}
       BUILD_WORKFLOW: 'play-internal.yml'
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Gate release batch, main SHA and required CI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,6 +91,8 @@ jobs:
               if not matching: refuse("Missing manually executed final Android QA for exact main: "+name)
               latest=max(matching,key=lambda r:(r.get("run_number",0),r.get("run_attempt",0),r.get("id",0)))
               if latest.get("status")!="completed" or latest.get("conclusion")!="success": refuse("Manual final Android QA did not succeed: "+name)
+              from scripts.ops09.internal_release_pipeline import verify_final_run
+              verify_final_run(latest, api, repo, sha)
               print("Verified manually executed final device QA: "+name)
           if True and not re.fullmatch(r"[1-9]\d{0,9}", os.environ["VERSION_CODE"]): refuse("Positive version_code input required")
           if False and not re.fullmatch(r"v[0-9]+(?:\.[0-9]+){1,3}(?:[-.][A-Za-z0-9]+)*",os.environ["RELEASE_TAG"]): refuse("Exact release_tag required for TripCanvas")
@@ -100,10 +106,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          args=(-f ref=main)
-          args+=(-f "inputs[mode]=build" -f "inputs[version_code]=$VERSION_CODE")
-          dispatch_details="$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/actions/workflows/$BUILD_WORKFLOW/dispatches" "${args[@]}")"
-          builder_run_id="$(printf '%s' "$dispatch_details" | python3 -c 'import json,sys; v=json.load(sys.stdin).get("workflow_run_id"); assert isinstance(v,int) and v>0; print(v)')"
+          builder_run_id="$(python3 scripts/ops09/trip_build.py select)"
+          if [[ -z "$builder_run_id" ]]; then
+            args=(-f ref=main)
+            args+=(-f "inputs[mode]=build" -f "inputs[version_code]=$VERSION_CODE")
+            dispatch_details="$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/actions/workflows/$BUILD_WORKFLOW/dispatches" "${args[@]}")"
+            builder_run_id="$(printf '%s' "$dispatch_details" | python3 -c 'import json,sys; v=json.load(sys.stdin).get("workflow_run_id"); assert isinstance(v,int) and v>0; print(v)')"
+            export SELECTION=dispatched_unverified
+          else
+            export SELECTION=reused_verified_receipt
+          fi
           export BUILDER_RUN_ID="$builder_run_id"
           actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           if [[ "$actual" != "$EXPECTED_MAIN_SHA" ]]; then
@@ -118,13 +130,16 @@ jobs:
           from zoneinfo import ZoneInfo
           data={"schema":"ops03-build-request-v1","repo":os.environ["GITHUB_REPOSITORY"],"main_sha":os.environ["EXPECTED_MAIN_SHA"],"batch_id":os.environ["BATCH_ID"],"builder_workflow":os.environ["BUILD_WORKFLOW"],"request_run_id":os.environ["GITHUB_RUN_ID"],"requested_at_kst":datetime.now(ZoneInfo("Asia/Seoul")).isoformat(),"status":"dispatched_unverified","aab_built":False,"play_uploaded":False,"version_code_request":os.environ["VERSION_CODE"],"release_tag_request":os.environ["RELEASE_TAG"]}
           data["builder_run_id"]=int(os.environ["BUILDER_RUN_ID"])
+          data["status"]=os.environ["SELECTION"]
+          if data["status"]=="reused_verified_receipt":
+              data["selected_receipt"]=json.loads(Path("selected-receipt.json").read_text())
           Path("ops03/request.json").write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
           PY
           {
             echo "## OPS-03 build request accepted, AAB result NOT verified"
             echo "Batch: $BATCH_ID / source SHA: $EXPECTED_MAIN_SHA"
-            echo "Review downstream build: https://github.com/$GITHUB_REPOSITORY/actions/workflows/$BUILD_WORKFLOW"
-            echo "Only the build-only input was dispatched. This request result is not proof of signed AAB success."
+            echo "Builder ($SELECTION): https://github.com/$GITHUB_REPOSITORY/actions/runs/$BUILDER_RUN_ID"
+            echo "Verify the selected builder and exact AAB separately before any Play submission."
             echo "Do not submit anything to Play; verify downstream output and checksum first."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve request provenance (NOT an AAB)
