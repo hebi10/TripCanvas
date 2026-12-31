@@ -7,6 +7,11 @@ import java.time.format.DateTimeParseException
 
 internal data class BookingListScope(val title: String, val period: String)
 
+internal fun bookingsOnlyTitle(itemCount: Int?, bookingCount: Int?): String? =
+    if (itemCount == 0 && bookingCount != null && bookingCount > 0)
+        "예약 ${bookingCount}건이 있어요. 일정은 아직 없어요."
+    else null
+
 internal fun bookingListScope(day: String?): BookingListScope {
     if (day == null) return BookingListScope("예약 자료", "여행 전체")
     val date = try {

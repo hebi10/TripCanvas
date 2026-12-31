@@ -484,6 +484,27 @@ class TripCanvas2CScreenshotTest {
             awaitText("11월 21일 · 토요일")
             awaitText("이 날짜에는 일정이 없습니다")
             capture("02f-schedule-empty-date")
+            val bookings = com.hebi.tripcanvas.data.BookingRepository(database.bookingDao(), database.tripDao())
+            val fixtureRows = runBlocking {
+                listOf("2026-11-21T00:00", "2026-11-21T23:59", "2026-11-22T00:00").mapIndexed { index, start ->
+                    bookings.save("qa-trip", com.hebi.tripcanvas.data.BookingInput(
+                        title = "날짜별 예약 $index", startAtLocal = start, referenceNumber = "QA-HIDDEN-REF"
+                    ))
+                }
+            }
+            try {
+                awaitText("예약 2건이 있어요. 일정은 아직 없어요.")
+                awaitText("+ 일정 추가")
+                click("예약 보기")
+                awaitText("11월 21일 예약")
+                awaitText("예약 2건")
+                device.pressBack()
+                awaitText("예약 2건이 있어요. 일정은 아직 없어요.")
+                assertTrue(runBlocking { database.itineraryDao().getDay("qa-trip", "2026-11-21").isEmpty() })
+            } finally {
+                runBlocking { fixtureRows.forEach { bookings.delete("qa-trip", it) } }
+            }
+            awaitText("이 날짜에는 일정이 없습니다")
             click("11/20 금")
             awaitText("11월 20일 · 금요일")
             awaitText("공항 도착")
