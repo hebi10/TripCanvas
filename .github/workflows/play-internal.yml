@@ -20,6 +20,11 @@ on:
         description: 'Build-only versionCode (minimum/default 1); deploy allocates above all Play artifacts'
         type: string
         default: '1'
+      replace_build_id:
+        description: 'Optional, only to replace an existing signed build after review. Enter its run ID.'
+        type: string
+        required: false
+        default: ''
       release_status:
         description: 'completed = API release; draft = Console draft, neither guarantees installability'
         type: choice
@@ -72,6 +77,14 @@ jobs:
           PLAY_REQUESTED_MODE: ${{ inputs.mode }}
           PLAY_FINAL_RELEASE_APPROVED: ${{ inputs.final_release_confirmed }}
         run: python3 scripts/play/source.py
+
+      - name: Prevent duplicate signed bundles before starting another build
+        if: inputs.mode == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          REPLACE_BUILD_ID: ${{ inputs.replace_build_id }}
+        run: python3 scripts/play/build_duplicate.py
 
   gates:
     needs: source
