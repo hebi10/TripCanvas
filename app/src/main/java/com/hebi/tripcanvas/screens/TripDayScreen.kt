@@ -61,6 +61,7 @@ import com.hebi.tripcanvas.data.ItineraryRepository
 import com.hebi.tripcanvas.data.PlaceRepository
 import com.hebi.tripcanvas.data.TravelJournalRepository
 import com.hebi.tripcanvas.data.TripRepository
+import com.hebi.tripcanvas.data.local.BookingEntity
 import com.hebi.tripcanvas.data.local.ItineraryItemEntity
 import com.hebi.tripcanvas.data.local.TripEntity
 import com.hebi.tripcanvas.designsystem.components.TripConfirmDialog
@@ -95,6 +96,12 @@ private sealed interface DayState {
     data object Loading : DayState
     data object Failed : DayState
     data class Ready(val items: List<ItineraryItemEntity>) : DayState
+}
+
+private sealed interface DayBookings {
+    data object Loading : DayBookings
+    data object Failed : DayBookings
+    data class Ready(val rows: List<BookingEntity>) : DayBookings
 }
 
 private sealed interface DayTripState {
@@ -157,9 +164,12 @@ fun TripDayScreen(
         journal.visits(tripId).map { rows -> rows.associateBy { it.itineraryItemId } }
             .catch { if (it is CancellationException) throw it; failedAction = true }
     }.collectAsState(initial = null)
-    val reservations by remember(bookings, tripId, refresh) {
-        bookings.observe(tripId).catch { if (it is CancellationException) throw it; failedAction = true }
-    }.collectAsState(initial = emptyList())
+    val bookingFlow = remember(bookings, tripId, refresh) {
+        bookings.observe(tripId)
+            .map<List<BookingEntity>, DayBookings> { DayBookings.Ready(it) }
+            .catch { if (it is CancellationException) throw it; emit(DayBookings.Failed) }
+    }
+    val reservations by key(tripId, refresh) { bookingFlow.collectAsState(initial = DayBookings.Loading) }
     var visitItem by rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     var revealItem by rememberSaveable(tripId) { mutableStateOf("") }
     fun rowContext(item: ItineraryItemEntity): ScheduleRowContext {
@@ -205,7 +215,7 @@ fun TripDayScreen(
             .catch { emit(DayState.Failed) }
     }
     // Do not allow yesterday's rows to be edited under a newly selected date.
-    val state by key(selectedDate, refresh) { itemsFlow.collectAsState(initial = DayState.Loading) }
+    val state by key(tripId, selectedDate, refresh) { itemsFlow.collectAsState(initial = DayState.Loading) }
     val places by remember(placeRepository, tripId) {
         placeRepository.observePlaces(tripId).catch { error ->
             if (error is CancellationException || error !is Exception) throw error
@@ -294,6 +304,10 @@ fun TripDayScreen(
             val start = LocalDate.parse(current.startDate)
             val end = LocalDate.parse(current.endDate)
             val selected = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
+            val booked = remember(reservations, selectedDate) {
+                (reservations as? DayBookings.Ready)?.let { bookingRows(it.rows, selectedDate, "all").size }
+            }
+            val bookingTitle = bookingsOnlyTitle((state as? DayState.Ready)?.items?.size, booked)
             if (selected != null) {
                 ScheduleDateChips(
                     dates = visibleScheduleDates(start, end, selected),
@@ -322,7 +336,6 @@ fun TripDayScreen(
                         style = MaterialTheme.typography.titleLarge,
                         color = p.textPrimary
                     )
-                    val booked = bookingRows(reservations, selectedDate, "all").size
                     val completed = localNow?.toLocalDate()?.isAfter(end) == true
                     FlowRow(
                         verticalArrangement = Arrangement.Center,
@@ -334,7 +347,7 @@ fun TripDayScreen(
                             color = p.textSecondary,
                             modifier = Modifier.align(Alignment.CenterVertically)
                         )
-                        if (booked > 0) {
+                        if (booked != null && booked > 0 && bookingTitle == null && state != DayState.Loading) {
                             TextButton(onClick = { onBookings(selectedDate) }) {
                                 Text("${bookingListScope(selectedDate).title} ${booked}건")
                             }
@@ -345,6 +358,13 @@ fun TripDayScreen(
                         }
                     }
                 }
+            }
+            if (reservations == DayBookings.Failed) {
+                TripErrorState(
+                    title = "예약을 불러오지 못했습니다",
+                    description = "예약 건수를 확인하려면 다시 시도해 주세요.",
+                    onRetry = { refresh++ }
+                )
             }
             if (failedAction) {
                 TripErrorState(
@@ -364,11 +384,21 @@ fun TripDayScreen(
                     val timed = result.items.filter { it.startTime != null }
                     val untimed = result.items.filter { it.startTime == null }
                     if (result.items.isEmpty()) {
-                        TripEmptyState(
-                            title = "이 날짜에는 일정이 없습니다",
-                            description = "일정을 추가하거나 다른 날짜를 선택해 주세요.",
-                            actionLabel = null
-                        )
+                        when {
+                            selected == null || reservations == DayBookings.Loading ->
+                                TripLoadingState("선택 날짜의 예약을 확인하는 중")
+                            bookingTitle != null -> TripEmptyState(
+                                title = bookingTitle,
+                                description = "예약을 확인하거나 일정을 따로 추가할 수 있어요.",
+                                actionLabel = "예약 보기",
+                                onAction = { onBookings(selectedDate) }
+                            )
+                            booked == 0 -> TripEmptyState(
+                                title = "이 날짜에는 일정이 없습니다",
+                                description = "일정을 추가하거나 다른 날짜를 선택해 주세요."
+                            )
+                            else -> Unit // Reservation error and retry are shown above.
+                        }
                     } else {
                         if (timed.isNotEmpty()) {
                             TripSectionHeading(

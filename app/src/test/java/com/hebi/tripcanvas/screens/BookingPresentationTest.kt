@@ -20,6 +20,15 @@ class BookingPresentationTest {
         assertEquals(all, bookingRows(all, null, "all"))
     }
 
+    @Test fun bookingOnlyPromptRequiresBothListsAndNoSchedule() {
+        assertEquals("예약 2건이 있어요. 일정은 아직 없어요.", bookingsOnlyTitle(0, 2))
+        assertEquals(null, bookingsOnlyTitle(0, 0))
+        assertEquals(null, bookingsOnlyTitle(1, 2))
+        assertEquals(null, bookingsOnlyTitle(1, 0))
+        assertEquals(null, bookingsOnlyTitle(null, 2))
+        assertEquals(null, bookingsOnlyTitle(0, null))
+    }
+
     @Test fun bookingScopeDistinguishesOneLocalDayFromEveryReservation() {
         val selected = bookingListScope("2027-05-15")
         assertEquals("5월 15일 예약", selected.title)
